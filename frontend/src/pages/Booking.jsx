@@ -4,7 +4,7 @@ import { ArrowLeft, Minus, Plus } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import { ErrorState, Loading } from '../components/Status'
 import { useEvent } from '../hooks/useEvent'
-import { api } from '../services/api'
+import { api, myBookings } from '../services/api'
 import { openCheckout } from '../services/razorpay'
 import { inr } from '../lib'
 
@@ -62,6 +62,7 @@ export default function Booking() {
       if (!b) {
         b = await api.createBooking({ ticket_type: ticket.id, quantity: qty, accept_terms: accepted, ...form, phone: form.phone.replace(/[\s-]/g, '') }, idem)
         setBooking(b)
+        myBookings.add(b.reference, b.access_token)
       }
       const r = await openCheckout({
         keyId: b.razorpay.key_id, orderId: b.razorpay.order_id, amountPaise: b.razorpay.amount_paise,

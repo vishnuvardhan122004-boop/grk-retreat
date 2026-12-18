@@ -449,3 +449,30 @@ class ContentAdminTests(Base):
         acts = [a["action"] for a in self.boss.get("/api/v1/admin-api/activity/?action=admin").json()]
         self.assertIn("admin.faqs.create", acts)
         self.assertIn("admin.rules.update", acts)
+
+
+class ReturningCustomerTests(Base):
+    def test_find_needs_both_email_and_phone(self):
+        self.pay(self.book(2))
+        ok = self.client.post("/api/v1/bookings/find/", {"email": "A@Example.com", "phone": "+91 98765 43210"}, format="json")
+        self.assertEqual(ok.status_code, 200)
+        r = ok.json()
+        self.assertEqual((len(r), r[0]["serials"], r[0]["quantity"]), (1, "A1-A2", 2))
+        # token returned works for the normal ticket page
+        d = self.client.get(f"/api/v1/bookings/{r[0]['reference']}/?token={r[0]['access_token']}").json()
+        self.assertEqual(d["status"], "paid")
+        for bad in ({"email": "a@example.com", "phone": "9000000000"}, {"email": "other@example.com", "phone": "9876543210"},
+                    {"email": "a@example.com"}, {"phone": "9876543210"}, {}):
+            self.assertEqual(self.client.post("/api/v1/bookings/find/", bad, format="json").json(), [])
+
+    def test_unpaid_bookings_not_listed(self):
+        self.book(1)
+        self.assertEqual(self.client.post("/api/v1/bookings/find/", {"email": "a@example.com", "phone": "9876543210"}, format="json").json(), [])
+
+    def test_find_is_throttled(self):
+        from rest_framework.throttling import ScopedRateThrottle
+        with mock.patch.dict(ScopedRateThrottle.THROTTLE_RATES, {"find": "3/min"}):
+            codes = [self.client.post("/api/v1/bookings/find/", {"email": "x@y.com", "phone": "1234567890"},
+                                      format="json").status_code for _ in range(5)]
+        self.assertEqual(codes[:3], [200, 200, 200])
+        self.assertIn(429, codes)

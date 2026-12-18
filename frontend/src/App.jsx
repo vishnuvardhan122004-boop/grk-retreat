@@ -6,6 +6,7 @@ import Booking from './pages/Booking'
 import Confirmation from './pages/Confirmation'
 import Legal from './pages/Legal'
 import Staff from './pages/Staff'
+import MyTickets from './pages/MyTickets'
 import AdminConsole from './pages/AdminConsole'
 
 function ScrollTop() {
@@ -25,6 +26,7 @@ export default function App() {
         <Route path="/" element={<Home />} />
         <Route path="/book" element={<Booking />} />
         <Route path="/booking/:reference" element={<Confirmation />} />
+        <Route path="/my-tickets" element={<MyTickets />} />
         <Route path="/staff" element={<Staff />} />
         <Route path="/console" element={<AdminConsole />} />
         <Route path="/legal/:kind" element={<Legal />} />

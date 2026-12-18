@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { CheckCircle2, Clock, Download } from 'lucide-react'
+import { CheckCircle2, Clock } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import { ErrorState, Loading } from '../components/Status'
-import { api } from '../services/api'
+import { api, myBookings } from '../services/api'
+import TicketActions from '../components/TicketActions'
 import { inr } from '../lib'
 
 export default function Confirmation() {
@@ -13,7 +14,7 @@ export default function Confirmation() {
   const [error, setError] = useState(null)
 
   const load = useCallback(() => api.getBooking(reference, token).then(setB).catch((e) => setError(e.message)), [reference, token])
-  useEffect(() => { load() }, [load])
+  useEffect(() => { load(); if (token) myBookings.add(reference, token) }, [load, reference, token])
   // Webhook may confirm slightly after the redirect: poll while pending.
   useEffect(() => {
     if (b?.status !== 'pending') return
@@ -54,7 +55,7 @@ export default function Confirmation() {
                 <img src={b.qr_url} alt={`Entry QR code for booking ${b.reference}`} className="h-60 w-60 bg-white p-2" />
                 <p className="font-display text-4xl text-gold">{b.serials}</p>
                 <p className="font-mono text-xs text-neutral-500">Booking {b.reference}</p>
-                <a className="btn btn-line !min-h-[40px]" href={`${b.qr_url}&download=1`}><Download size={16} />Download QR</a>
+                <TicketActions booking={b} />
                 <ul className="mt-2 w-full divide-y divide-white/10 border-t border-white/10 text-sm">
                   {b.tickets.map((t) => (
                     <li key={t.ticket_id} className="flex justify-between py-2 text-neutral-300">
@@ -65,8 +66,11 @@ export default function Confirmation() {
                 </ul>
               </div>
             )}
-            {b.status === 'paid' && <p className="mt-6 text-sm text-neutral-500">Save this page link - it is your access to these tickets. Show this one QR code at the gate - everyone in your group can be admitted with it.</p>}
-            <Link to="/" className="btn btn-line mt-8 w-full">Back to event</Link>
+            {b.status === 'paid' && <p className="mt-6 text-sm text-neutral-500">We also remember this booking on this phone. Open 'My tickets' from the menu any time, or look it up with your mobile number and email. Show this one QR code at the gate - everyone in your group can be admitted with it.</p>}
+            <div className="mt-8 grid grid-cols-2 gap-3">
+              <Link to="/my-tickets" className="btn btn-line !px-2 !text-xs">My tickets</Link>
+              <Link to="/" className="btn btn-line !px-2 !text-xs">Back to event</Link>
+            </div>
           </>
         )}
       </main>

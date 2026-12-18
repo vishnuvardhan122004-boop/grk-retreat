@@ -115,6 +115,7 @@ def mark_paid(booking_id, razorpay_payment_id, order_id, *, source, signature_ve
         [Ticket(booking=booking, serial=last + i) for i in range(1, booking.quantity + 1)]
     )
     AuditLog.log("booking.paid", target=booking.reference, source=source)
+    transaction.on_commit(lambda: send_ticket_email(booking))
     return booking
 
 
@@ -216,3 +217,30 @@ def check_in(code: str, staff_user, ip=None, admit=None):
         t.save()
     AuditLog.log("checkin.ok", actor=staff_user, target=booking.reference, ip=ip, admitted=n)
     return {**_summary(booking), "just_admitted": n}
+
+
+def normalize_phone(p: str) -> str:
+    digits = "".join(c for c in (p or "") if c.isdigit())
+    return digits[-10:]
+
+
+def send_ticket_email(booking: Booking):
+    """Best-effort: emails the permanent ticket link. Never raises (payment must not fail over email)."""
+    import logging
+
+    from django.core.mail import send_mail
+
+    if not settings.EMAIL_HOST:
+        return
+    try:
+        link = f"{settings.FRONTEND_URL}/booking/{booking.reference}?token={booking.access_token}"
+        serials = serial_range(list(booking.tickets.all()))
+        send_mail(
+            f"Your tickets for {booking.event.name} ({serials})",
+            f"Hi {booking.customer_name},\n\nYour booking is confirmed.\nTickets: {serials} "
+            f"({booking.quantity} guest{'s' if booking.quantity > 1 else ''})\n\n"
+            f"Open your QR code any time: {link}\n\nShow the QR at the gate.\n",
+            None, [booking.customer_email], fail_silently=True,
+        )
+    except Exception:  # noqa: BLE001
+        logging.getLogger(__name__).exception("ticket email failed for %s", booking.reference)

@@ -39,6 +39,7 @@ export const api = {
     request('/bookings/', { method: 'POST', body: payload, headers: { 'Idempotency-Key': idempotencyKey } }),
   verifyPayment: (reference, payload) =>
     request(`/bookings/${reference}/verify-payment/`, { method: 'POST', body: payload }),
+  findBookings: (email, phone) => request('/bookings/find/', { method: 'POST', body: { email, phone } }),
   getBooking: (reference, token) => request(`/bookings/${reference}/?token=${encodeURIComponent(token)}`),
 }
 
@@ -77,5 +78,15 @@ export const staffApi = {
     const a = Object.assign(document.createElement('a'), { href: url, download: 'bookings.csv' })
     a.click()
     URL.revokeObjectURL(url)
+  },
+}
+
+// Bookings remembered on this device so customers can reopen their tickets later.
+const MINE = 'grk_my_bookings'
+export const myBookings = {
+  all: () => { try { return JSON.parse(localStorage.getItem(MINE)) || [] } catch { return [] } },
+  add: (reference, token) => {
+    const rest = myBookings.all().filter((b) => b.reference !== reference)
+    localStorage.setItem(MINE, JSON.stringify([{ reference, token }, ...rest].slice(0, 20)))
   },
 }

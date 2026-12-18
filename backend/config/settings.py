@@ -109,6 +109,7 @@ REST_FRAMEWORK = {
         "booking": "10/min",
         "checkin": "120/min",
         "lookup": "20/min",
+        "find": "6/min",
     },
 }
 
@@ -132,6 +133,17 @@ RAZORPAY_KEY_SECRET = env("RAZORPAY_KEY_SECRET", default="")
 RAZORPAY_WEBHOOK_SECRET = env("RAZORPAY_WEBHOOK_SECRET", default="")
 BOOKING_HOLD_MINUTES = env.int("BOOKING_HOLD_MINUTES", default=15)
 TICKET_SIGNING_SALT = "grk-ticket-qr"
+
+# --- Email (optional): set EMAIL_HOST etc. to send ticket links. Without it, no email is sent. ---
+EMAIL_HOST = env("EMAIL_HOST", default="")
+EMAIL_PORT = env.int("EMAIL_PORT", default=587)
+EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
+EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=True)
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="GRK Retreat <no-reply@example.com>")
+FRONTEND_URL = env("FRONTEND_URL", default="http://localhost:5173").rstrip("/")
+if not EMAIL_HOST:
+    EMAIL_BACKEND = "django.core.mail.backends.dummy.EmailBackend"
 
 # --- Production hardening ---
 if not DEBUG:

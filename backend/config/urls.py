@@ -20,6 +20,7 @@ admin.site.index_title = "Manage event, images, tickets and bookings"
 api = [
     path("event/", CurrentEventView.as_view()),
     path("bookings/", b.CreateBookingView.as_view()),
+    path("bookings/find/", b.FindBookingsView.as_view()),
     path("bookings/<str:reference>/", b.BookingDetailView.as_view()),
     path("bookings/<str:reference>/verify-payment/", b.VerifyPaymentView.as_view()),
     path("tickets/<str:ticket_id>/qr.png", b.TicketQRView.as_view()),

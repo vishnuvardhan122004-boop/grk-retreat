@@ -14,6 +14,7 @@ export default function Navbar() {
         <Link to="/" className="font-display text-xl tracking-wide text-white">GRK <span className="text-gold">Retreat</span></Link>
         <nav className="hidden items-center gap-7 lg:flex" aria-label="Main">
           {links.map(([id, l]) => <a key={id} href={href(id)} className="text-sm text-neutral-300 transition hover:text-gold">{l}</a>)}
+          <Link to="/my-tickets" className="text-sm text-neutral-300 transition hover:text-gold">My tickets</Link>
           <Link to="/book" className="btn btn-gold !min-h-[40px] !px-5">Book ticket</Link>
         </nav>
         <button className="p-2 text-white lg:hidden" onClick={() => setOpen(!open)} aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open}>
@@ -23,6 +24,7 @@ export default function Navbar() {
       {open && (
         <nav className="border-t border-white/10 bg-ink px-5 pb-6 lg:hidden" aria-label="Mobile">
           {links.map(([id, l]) => <a key={id} href={href(id)} onClick={() => setOpen(false)} className="block border-b border-white/5 py-4 text-neutral-200">{l}</a>)}
+          <Link to="/my-tickets" onClick={() => setOpen(false)} className="block border-b border-white/5 py-4 text-gold">My tickets</Link>
         </nav>
       )}
     </header>

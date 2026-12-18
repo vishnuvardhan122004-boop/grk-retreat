@@ -72,3 +72,8 @@ run the suite against PostgreSQL and do a Razorpay test-mode end-to-end before l
 - `/staff` - gate scanner. Staff sign in, scan the booking QR with the phone camera, see guest count / already-in / left, and mark N guests arrived. One QR covers the whole booking; a booking can never admit more guests than it paid for.
 - `/console` - admin console (superusers only): revenue, inventory, bookings search, full activity log, CSV export.
 - Create gate accounts in Django admin → Users with "Staff status" ticked and NOT superuser: they can check in guests but cannot see customer data or revenue.
+
+## Returning customers
+- The ticket page has Download (PNG pass with serials + QR), Share (native share sheet/WhatsApp) and Copy link.
+- Bookings are remembered on the device ("My tickets"), and `/my-tickets` also finds them by mobile number + email (both must match; rate limited).
+- Optional email of the permanent ticket link: set `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL` and `FRONTEND_URL` on the API. Without `EMAIL_HOST` nothing is sent.
