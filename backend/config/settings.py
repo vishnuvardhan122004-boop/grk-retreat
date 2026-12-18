@@ -120,7 +120,10 @@ SPECTACULAR_SETTINGS = {
 }
 
 # --- CORS / CSRF ---
+from corsheaders.defaults import default_headers  # noqa: E402
+
 CORS_ALLOWED_ORIGINS = env("CORS_ALLOWED_ORIGINS")
+CORS_ALLOW_HEADERS = (*default_headers, "idempotency-key")
 CSRF_TRUSTED_ORIGINS = env("CSRF_TRUSTED_ORIGINS")
 
 # --- Payments (never hardcode; set via environment) ---
