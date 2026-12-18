@@ -62,3 +62,8 @@ Errors: `{"error":{"code":"sold_out","message":"…"}}`. The success page must c
 ## Status
 28 automated tests (bookings, pricing, inventory, payments/webhooks, auth, QR check-in). Tested on SQLite only so far;
 run the suite against PostgreSQL and do a Razorpay test-mode end-to-end before launch. Not yet declared production-ready.
+
+## Railway + Vercel (current setup)
+- Railway service `api` (root `/backend`, Dockerfile) + Postgres + volume at `/data` for uploaded images.
+- Set `DJANGO_SUPERUSER_USERNAME`, `DJANGO_SUPERUSER_EMAIL`, `DJANGO_SUPERUSER_PASSWORD` in Railway variables to create the admin login on deploy (ignored if it already exists).
+- Vercel: import the repo, Root Directory `frontend`, env `VITE_API_BASE_URL=https://<railway-domain>`. Then add the Vercel URL to `CORS_ALLOWED_ORIGINS` on Railway.
