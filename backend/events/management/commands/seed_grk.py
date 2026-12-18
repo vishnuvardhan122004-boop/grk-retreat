@@ -17,11 +17,12 @@ class Command(BaseCommand):
         event, created = Event.objects.get_or_create(
             slug="grk-retreat-nye-2026",
             defaults=dict(
-                name="GRK Retreat New Year's Eve (PLACEHOLDER NAME)",
+                name="GRK Retreat Party",
                 tagline="DJ live. Fire camp. Cracker show.",
                 description="Ring in the new year at GRK Retreat with live DJ, unlimited food and a cracker show.",
                 about_text=PH,
-                start_at=datetime(2026, 12, 31, 19, 0, tzinfo=ist),  # time is a placeholder
+                start_at=datetime(2026, 12, 31, 19, 0, tzinfo=ist),
+                end_at=datetime(2027, 1, 1, 1, 0, tzinfo=ist),
                 venue_name="GRK Retreat", venue_address=PH, min_age=None,
                 terms_text=PH, privacy_text=PH, refund_policy_text=PH,
                 is_published=True,
@@ -43,8 +44,14 @@ class Command(BaseCommand):
                                 "Unlimited welcome drinks and starter snacks"]),
             description="PLACEHOLDER inventory of 100 - set the real number in admin.",
         )
-        for i, t in enumerate(["Entry requirements", "Age & ID", "Cancellation & refunds", "Venue rules", "Safety"]):
-            Rule.objects.create(event=event, title=t, body=PH, order=i)
-        for i, q in enumerate(["How do I get my ticket?", "Which payments are accepted?", "Is there an age limit?"]):
+        policy = {
+            "Entry policy": "Open to couples and families.",
+            "Alcohol": "Alcohol is strictly prohibited.",
+            "Safety & security": "The entire premises are under CCTV surveillance with dedicated security.",
+            "Cancellation & refunds": PH,
+        }
+        for i, (t, b) in enumerate(policy.items()):
+            Rule.objects.create(event=event, title=t, body=b, order=i)
+        for i, q in enumerate(["How do I get my ticket?", "Which payments are accepted?", "Who can attend?"]):
             FAQ.objects.create(event=event, question=q, answer=PH, order=i)
         self.stdout.write(self.style.SUCCESS("Seeded GRK Retreat. Visit /admin/ to edit."))
