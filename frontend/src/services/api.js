@@ -10,7 +10,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request(path, { method = 'GET', body, headers = {} } = {}) {
+async function request(path, { method = 'GET', body, headers = {}, raw = false } = {}) {
   let res
   try {
     res = await fetch(`${BASE}/api/v1${path}`, {
@@ -21,6 +21,7 @@ async function request(path, { method = 'GET', body, headers = {} } = {}) {
   } catch {
     throw new ApiError('Cannot reach the server. Check your connection and try again.', 'network', 0)
   }
+  if (res.ok && raw) return res
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
     const msg = data?.error?.message || 'Something went wrong. Please try again.'
@@ -37,5 +38,36 @@ export const api = {
   verifyPayment: (reference, payload) =>
     request(`/bookings/${reference}/verify-payment/`, { method: 'POST', body: payload }),
   getBooking: (reference, token) => request(`/bookings/${reference}/?token=${encodeURIComponent(token)}`),
-  qrUrl: (ticket) => ticket.qr_url,
+}
+
+// ---- Staff / admin (token kept in sessionStorage, cleared when the tab closes) ----
+const KEY = 'grk_staff'
+export const staffSession = {
+  get: () => { try { return JSON.parse(sessionStorage.getItem(KEY)) } catch { return null } },
+  set: (v) => sessionStorage.setItem(KEY, JSON.stringify(v)),
+  clear: () => sessionStorage.removeItem(KEY),
+}
+const auth = () => ({ Authorization: `Token ${staffSession.get()?.token}` })
+const guarded = async (fn) => {
+  try { return await fn() } catch (e) { if (e.status === 401 || e.status === 403) { if (e.status === 401) staffSession.clear() } throw e }
+}
+
+export const staffApi = {
+  login: async (username, password) => {
+    const r = await request('/auth/token/', { method: 'POST', body: { username, password } })
+    staffSession.set(r)
+    return r
+  },
+  lookup: (code) => guarded(() => request('/checkin/lookup/', { method: 'POST', body: { code }, headers: auth() })),
+  checkIn: (code, admit) => guarded(() => request('/checkin/', { method: 'POST', body: { code, admit }, headers: auth() })),
+  dashboard: () => guarded(() => request('/admin-api/dashboard/', { headers: auth() })),
+  bookings: (params) => guarded(() => request(`/admin-api/bookings/?${new URLSearchParams(params)}`, { headers: auth() })),
+  activity: (action = '') => guarded(() => request(`/admin-api/activity/${action ? `?action=${action}` : ''}`, { headers: auth() })),
+  csv: async () => {
+    const res = await request('/admin-api/bookings.csv', { headers: auth(), raw: true })
+    const url = URL.createObjectURL(await res.blob())
+    const a = Object.assign(document.createElement('a'), { href: url, download: 'bookings.csv' })
+    a.click()
+    URL.revokeObjectURL(url)
+  },
 }

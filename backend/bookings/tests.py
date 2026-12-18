@@ -202,41 +202,88 @@ class QRAndAuthTests(Base):
         super().setUp()
         User = get_user_model()
         self.staff = User.objects.create_user("gate", password="pw-long-enough-1", is_staff=True)
+        self.boss = User.objects.create_superuser("boss", password="pw-long-enough-3")
         self.user = User.objects.create_user("cust", password="pw-long-enough-2")
-        self.resp = self.pay(self.book(2)).json()
-        self.ticket = Ticket.objects.first()
-        self.code = services.qr_payload(self.ticket)
+        self.resp = self.pay(self.book(3)).json()
+        self.booking = Booking.objects.get()
+        self.code = services.booking_qr_payload(self.booking)
 
-    def as_staff(self):
+    def login(self, name, pw):
         c = APIClient()
-        tok = c.post("/api/v1/auth/token/", {"username": "gate", "password": "pw-long-enough-1"}, format="json")
+        tok = c.post("/api/v1/auth/token/", {"username": name, "password": pw}, format="json")
         c.credentials(HTTP_AUTHORIZATION=f"Token {tok.json()['token']}")
         return c
 
-    def test_qr_png_requires_token(self):
-        t = self.resp["tickets"][0]
-        self.assertEqual(self.client.get(f"/api/v1/tickets/{t['ticket_id']}/qr.png").status_code, 404)
-        r = self.client.get(f"/api/v1/tickets/{t['ticket_id']}/qr.png?token={Booking.objects.get().access_token}")
+    def as_staff(self):
+        return self.login("gate", "pw-long-enough-1")
+
+    def as_boss(self):
+        return self.login("boss", "pw-long-enough-3")
+
+    def test_one_qr_per_booking_with_serials(self):
+        self.assertEqual(len(self.resp["tickets"]), 3)
+        self.assertEqual([t["serial"] for t in self.resp["tickets"]],
+                         [f"{self.booking.reference}-{i}" for i in (1, 2, 3)])
+        url = self.resp["qr_url"]
+        self.assertEqual(self.client.get(url.split("testserver")[1].split("?")[0]).status_code, 404)  # no token
+        r = self.client.get(url.split("testserver")[1])
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r["Content-Type"], "image/png")
 
-    def test_checkin_success_then_duplicate_blocked(self):
+    def test_booking_qr_hidden_until_paid(self):
+        d = self.book().json()
+        r = self.client.get(f"/api/v1/bookings/{d['reference']}/qr.png?token={d['access_token']}")
+        self.assertEqual(r.status_code, 404)
+
+    def test_lookup_shows_guests_without_changing_anything(self):
+        r = self.as_staff().post("/api/v1/checkin/lookup/", {"code": self.code}, format="json")
+        self.assertEqual((r.json()["guests"], r.json()["admitted"], r.json()["remaining"]), (3, 0, 3))
+        self.assertEqual(Ticket.objects.filter(status="checked_in").count(), 0)
+
+    def test_partial_then_remaining_then_blocked(self):
         c = self.as_staff()
-        self.assertEqual(c.post("/api/v1/checkin/", {"code": self.code}, format="json").status_code, 200)
+        r = c.post("/api/v1/checkin/", {"code": self.code, "admit": 2}, format="json")
+        self.assertEqual((r.status_code, r.json()["admitted"], r.json()["remaining"]), (200, 2, 1))
+        self.assertEqual(c.post("/api/v1/checkin/", {"code": self.code, "admit": 2}, format="json").status_code, 400)
+        r = c.post("/api/v1/checkin/", {"code": self.code}, format="json")
+        self.assertEqual((r.json()["just_admitted"], r.json()["remaining"]), (1, 0))
         r = c.post("/api/v1/checkin/", {"code": self.code}, format="json")
         self.assertEqual(r.status_code, 409)
         self.assertEqual(r.json()["error"]["code"], "already_checked_in")
 
+    def test_checkin_default_admits_everyone(self):
+        r = self.as_staff().post("/api/v1/checkin/", {"code": self.code}, format="json")
+        self.assertEqual((r.json()["just_admitted"], r.json()["remaining"]), (3, 0))
+
+    def test_invalid_counts_rejected(self):
+        c = self.as_staff()
+        for bad in (0, -1, 9, "x"):
+            self.assertEqual(c.post("/api/v1/checkin/", {"code": self.code, "admit": bad}, format="json").status_code, 400)
+        self.assertEqual(Ticket.objects.filter(status="checked_in").count(), 0)
+
+    def test_legacy_single_ticket_code_still_works_once(self):
+        c = self.as_staff()
+        code = services.qr_payload(Ticket.objects.first())
+        self.assertEqual(c.post("/api/v1/checkin/", {"code": code}, format="json").status_code, 200)
+        self.assertEqual(c.post("/api/v1/checkin/", {"code": code}, format="json").status_code, 409)
+
     def test_forged_code_rejected(self):
         c = self.as_staff()
-        r = c.post("/api/v1/checkin/", {"code": self.code[:-3] + "xxx"}, format="json")
-        self.assertEqual(r.status_code, 400)
+        self.assertEqual(c.post("/api/v1/checkin/", {"code": self.code[:-3] + "xxx"}, format="json").status_code, 400)
         self.assertEqual(c.post("/api/v1/checkin/", {"code": "TKT-ABC"}, format="json").status_code, 400)
+        self.assertEqual(c.post("/api/v1/checkin/lookup/", {"code": "nope"}, format="json").status_code, 400)
+
+    def test_unpaid_booking_code_rejected(self):
+        d = self.book().json()
+        b = Booking.objects.get(reference=d["reference"])
+        r = self.as_staff().post("/api/v1/checkin/", {"code": services.booking_qr_payload(b)}, format="json")
+        self.assertEqual(r.status_code, 400)
 
     def test_checkin_requires_staff(self):
         self.assertIn(self.client.post("/api/v1/checkin/", {"code": self.code}, format="json").status_code, (401, 403))
         self.client.force_authenticate(self.user)
         self.assertEqual(self.client.post("/api/v1/checkin/", {"code": self.code}, format="json").status_code, 403)
+        self.assertEqual(self.client.post("/api/v1/checkin/lookup/", {"code": self.code}, format="json").status_code, 403)
 
     def test_token_endpoint_rejects_non_staff_and_bad_password(self):
         c = APIClient()
@@ -245,20 +292,37 @@ class QRAndAuthTests(Base):
         self.assertEqual(c.post("/api/v1/auth/token/", {"username": "gate", "password": "nope"},
                                 format="json").status_code, 401)
 
-    def test_dashboard_and_csv_admin_only(self):
-        for url in ("/api/v1/admin-api/dashboard/", "/api/v1/admin-api/bookings.csv"):
+    def test_admin_pages_are_superuser_only(self):
+        urls = ("/api/v1/admin-api/dashboard/", "/api/v1/admin-api/bookings.csv", "/api/v1/admin-api/bookings/",
+                "/api/v1/admin-api/activity/")
+        for url in urls:
             self.assertIn(self.client.get(url).status_code, (401, 403))
-        c = self.as_staff()
-        d = c.get("/api/v1/admin-api/dashboard/").json()
+            self.assertEqual(self.as_staff().get(url).status_code, 403)  # gate staff cannot see admin data
+            self.assertEqual(self.as_boss().get(url).status_code, 200)
+
+    def test_dashboard_numbers(self):
+        self.as_staff().post("/api/v1/checkin/", {"code": self.code, "admit": 1}, format="json")
+        d = self.as_boss().get("/api/v1/admin-api/dashboard/").json()
         self.assertEqual(d["paid_bookings"], 1)
-        self.assertEqual(Decimal(str(d["revenue"])), Booking.objects.get().total)
-        self.assertEqual(d["checkins"]["issued"], 2)
-        csv = c.get("/api/v1/admin-api/bookings.csv")
-        self.assertIn("GRK-", csv.content.decode())
+        self.assertEqual(Decimal(str(d["revenue"])), self.booking.total)
+        self.assertEqual((d["checkins"]["issued"], d["checkins"]["checked_in"]), (3, 1))
+        self.assertIn("GRK-", self.as_boss().get("/api/v1/admin-api/bookings.csv").content.decode())
+
+    def test_booking_list_search_and_activity_feed(self):
+        self.as_staff().post("/api/v1/checkin/", {"code": self.code, "admit": 2}, format="json")
+        c = self.as_boss()
+        r = c.get("/api/v1/admin-api/bookings/?q=asha").json()
+        self.assertEqual((r["count"], r["results"][0]["guests"], r["results"][0]["admitted"]), (1, 3, 2))
+        self.assertEqual(c.get("/api/v1/admin-api/bookings/?q=zzz").json()["count"], 0)
+        self.assertEqual(c.get("/api/v1/admin-api/bookings/?status=pending").json()["count"], 0)
+        acts = [a["action"] for a in c.get("/api/v1/admin-api/activity/").json()]
+        self.assertIn("checkin.ok", acts)
+        self.assertIn("booking.paid", acts)
+        self.assertTrue(c.get("/api/v1/admin-api/activity/?action=checkin").json())
 
     def test_csv_formula_injection_neutralised(self):
         Booking.objects.update(customer_name="=cmd()")
-        out = self.as_staff().get("/api/v1/admin-api/bookings.csv").content.decode()
+        out = self.as_boss().get("/api/v1/admin-api/bookings.csv").content.decode()
         self.assertIn("'=cmd()", out)
 
 

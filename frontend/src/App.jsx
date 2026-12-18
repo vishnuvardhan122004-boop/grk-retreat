@@ -5,6 +5,8 @@ import Home from './pages/Home'
 import Booking from './pages/Booking'
 import Confirmation from './pages/Confirmation'
 import Legal from './pages/Legal'
+import Staff from './pages/Staff'
+import AdminConsole from './pages/AdminConsole'
 
 function ScrollTop() {
   const { pathname, hash } = useLocation()
@@ -23,6 +25,8 @@ export default function App() {
         <Route path="/" element={<Home />} />
         <Route path="/book" element={<Booking />} />
         <Route path="/booking/:reference" element={<Confirmation />} />
+        <Route path="/staff" element={<Staff />} />
+        <Route path="/console" element={<AdminConsole />} />
         <Route path="/legal/:kind" element={<Legal />} />
         <Route path="*" element={<Legal notFound />} />
       </Routes>

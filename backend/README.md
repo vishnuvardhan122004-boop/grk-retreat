@@ -67,3 +67,8 @@ run the suite against PostgreSQL and do a Razorpay test-mode end-to-end before l
 - Railway service `api` (root `/backend`, Dockerfile) + Postgres + volume at `/data` for uploaded images.
 - Set `DJANGO_SUPERUSER_USERNAME`, `DJANGO_SUPERUSER_EMAIL`, `DJANGO_SUPERUSER_PASSWORD` in Railway variables to create the admin login on deploy (ignored if it already exists).
 - Vercel: import the repo, Root Directory `frontend`, env `VITE_API_BASE_URL=https://<railway-domain>`. Then add the Vercel URL to `CORS_ALLOWED_ORIGINS` on Railway.
+
+## Gate staff & admin console (frontend routes)
+- `/staff` - gate scanner. Staff sign in, scan the booking QR with the phone camera, see guest count / already-in / left, and mark N guests arrived. One QR covers the whole booking; a booking can never admit more guests than it paid for.
+- `/console` - admin console (superusers only): revenue, inventory, bookings search, full activity log, CSV export.
+- Create gate accounts in Django admin → Users with "Staff status" ticked and NOT superuser: they can check in guests but cannot see customer data or revenue.

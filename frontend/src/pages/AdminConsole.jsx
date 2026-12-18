@@ -1,0 +1,153 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Download, LogOut, RefreshCw } from 'lucide-react'
+import StaffLogin from '../components/StaffLogin'
+import { staffApi, staffSession } from '../services/api'
+import { inr } from '../lib'
+
+const TABS = ['Overview', 'Bookings', 'Activity']
+const ts = (v) => (v ? new Date(v).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '-')
+const badge = { paid: 'text-green-300', pending: 'text-amber-300', expired: 'text-neutral-500', failed: 'text-red-300', refund_due: 'text-red-300' }
+
+export default function AdminConsole() {
+  const [session, setSession] = useState(staffSession.get())
+  const [tab, setTab] = useState('Overview')
+  const logout = () => { staffSession.clear(); setSession(null) }
+  if (!session) return <StaffLogin title="Admin console" onDone={setSession} />
+  if (!session.is_superuser) return (
+    <main className="mx-auto mt-24 max-w-sm px-5 text-center text-neutral-300">
+      <p>This account can check in guests but cannot view the admin console.</p>
+      <button className="btn btn-line mt-4" onClick={logout}>Sign out</button>
+    </main>
+  )
+  return (
+    <main className="mx-auto max-w-6xl px-4 pb-20 pt-6">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl text-white">GRK Retreat · Admin</h1>
+        <div className="flex items-center gap-4 text-sm text-neutral-400">
+          <a className="hover:text-gold" href={`${import.meta.env.VITE_API_BASE_URL || ''}/admin/`} target="_blank" rel="noreferrer">Edit content & images</a>
+          <button onClick={logout} className="flex items-center gap-1 hover:text-white"><LogOut size={16} />Sign out</button>
+        </div>
+      </div>
+      <div className="mb-6 flex gap-1 border-b border-white/10" role="tablist">
+        {TABS.map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`min-h-[44px] px-5 text-sm ${tab === t ? 'border-b-2 border-gold text-gold' : 'text-neutral-400'}`}>{t}</button>)}
+      </div>
+      {tab === 'Overview' && <Overview onAuthFail={logout} />}
+      {tab === 'Bookings' && <Bookings />}
+      {tab === 'Activity' && <Activity />}
+    </main>
+  )
+}
+
+function useLoad(fn, deps) {
+  const [s, setS] = useState({ data: null, err: null, loading: true })
+  const load = useCallback(() => {
+    setS((x) => ({ ...x, loading: true, err: null }))
+    fn().then((data) => setS({ data, err: null, loading: false })).catch((e) => setS({ data: null, err: e.message, loading: false }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps)
+  useEffect(load, [load])
+  return { ...s, reload: load }
+}
+
+const Stat = ({ l, v, sub }) => (
+  <div className="border border-white/10 bg-coal p-5"><p className="text-xs uppercase tracking-widest text-neutral-500">{l}</p><p className="mt-2 font-display text-3xl text-white">{v}</p>{sub && <p className="mt-1 text-xs text-neutral-500">{sub}</p>}</div>
+)
+const State = ({ s }) => s.loading && !s.data ? <p className="text-neutral-400">Loading…</p> : s.err ? <p className="text-red-300">{s.err} <button className="underline" onClick={s.reload}>Retry</button></p> : null
+
+function Overview() {
+  const s = useLoad(() => staffApi.dashboard(), [])
+  const d = s.data
+  return (
+    <>
+      <div className="mb-4 flex gap-3">
+        <button className="btn btn-line !min-h-[40px]" onClick={s.reload}><RefreshCw size={14} />Refresh</button>
+        <button className="btn btn-line !min-h-[40px]" onClick={() => staffApi.csv()}><Download size={14} />Export CSV</button>
+      </div>
+      <State s={s} />
+      {d && (
+        <>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <Stat l="Revenue" v={inr(d.revenue)} sub={`${d.paid_bookings} paid bookings`} />
+            <Stat l="Total bookings" v={d.total_bookings} />
+            <Stat l="Guests checked in" v={`${d.checkins.checked_in} / ${d.checkins.issued}`} />
+            <Stat l="Payments ok / failed" v={`${d.payments.successful} / ${d.payments.failed}`} sub={d.refund_due ? `${d.refund_due} refund(s) due` : undefined} />
+          </div>
+          <h2 className="mb-3 mt-8 text-xl text-white">Inventory</h2>
+          <Table head={['Ticket', 'Total', 'Available']} rows={d.inventory.map((i) => [i.ticket_type, i.total, i.available])} />
+          <h2 className="mb-3 mt-8 text-xl text-white">Sales by category</h2>
+          <Table head={['Ticket', 'Tickets sold', 'Revenue']} rows={d.sales_by_category.map((c) => [c.ticket_type__name, c.tickets, inr(c.revenue)])} empty="No paid bookings yet." />
+        </>
+      )}
+    </>
+  )
+}
+
+function Table({ head, rows, empty = 'Nothing yet.' }) {
+  return (
+    <div className="overflow-x-auto border border-white/10">
+      <table className="w-full min-w-[480px] text-left text-sm">
+        <thead className="bg-coal text-xs uppercase tracking-wider text-neutral-500"><tr>{head.map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}</tr></thead>
+        <tbody className="divide-y divide-white/5">
+          {rows.length === 0 ? <tr><td className="px-4 py-6 text-neutral-500" colSpan={head.length}>{empty}</td></tr>
+            : rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className="px-4 py-3 text-neutral-300">{c}</td>)}</tr>)}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function Bookings() {
+  const [q, setQ] = useState('')
+  const [status, setStatus] = useState('')
+  const [page, setPage] = useState(1)
+  const [term, setTerm] = useState('')
+  useEffect(() => { const t = setTimeout(() => { setTerm(q); setPage(1) }, 350); return () => clearTimeout(t) }, [q])
+  const s = useLoad(() => staffApi.bookings({ q: term, status, page }), [term, status, page])
+  const d = s.data
+  return (
+    <>
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row">
+        <input className="input" placeholder="Search name, phone, email or reference" value={q} onChange={(e) => setQ(e.target.value)} />
+        <select className="input sm:w-48" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1) }} aria-label="Status filter">
+          <option value="">All statuses</option>
+          {['paid', 'pending', 'expired', 'failed', 'refund_due'].map((x) => <option key={x} value={x}>{x}</option>)}
+        </select>
+      </div>
+      <State s={s} />
+      {d && (
+        <>
+          <Table head={['Reference', 'Guest', 'Phone', 'Ticket', 'Total', 'Status', 'In', 'Booked']}
+            rows={d.results.map((b) => [<span className="font-mono">{b.reference}</span>, <>{b.name}<br /><span className="text-xs text-neutral-500">{b.email}</span></>, b.phone, `${b.quantity} × ${b.ticket_type}`, inr(b.total), <span className={badge[b.status]}>{b.status}</span>, `${b.admitted}/${b.guests}`, ts(b.created_at)])}
+            empty="No bookings match." />
+          <div className="mt-4 flex items-center justify-between text-sm text-neutral-400">
+            <span>{d.count} booking{d.count === 1 ? '' : 's'}</span>
+            <span className="flex gap-2">
+              <button className="btn btn-line !min-h-[36px] !px-4" disabled={page <= 1} onClick={() => setPage(page - 1)}>Prev</button>
+              <button className="btn btn-line !min-h-[36px] !px-4" disabled={page * d.page_size >= d.count} onClick={() => setPage(page + 1)}>Next</button>
+            </span>
+          </div>
+        </>
+      )}
+    </>
+  )
+}
+
+function Activity() {
+  const [f, setF] = useState('')
+  const s = useLoad(() => staffApi.activity(f), [f])
+  return (
+    <>
+      <div className="mb-4 flex gap-3">
+        <select className="input sm:w-56" value={f} onChange={(e) => setF(e.target.value)} aria-label="Activity filter">
+          <option value="">Everything</option>
+          {[['booking', 'Bookings'], ['payment', 'Payments'], ['webhook', 'Webhooks'], ['checkin', 'Check-ins'], ['auth', 'Logins'], ['export', 'Exports']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select>
+        <button className="btn btn-line !min-h-[40px]" onClick={s.reload}><RefreshCw size={14} />Refresh</button>
+      </div>
+      <State s={s} />
+      {s.data && <Table head={['When', 'Action', 'Who', 'Target', 'Details', 'IP']}
+        rows={s.data.map((a) => [ts(a.at), <span className="font-mono text-xs">{a.action}</span>, a.actor || '-', a.target || '-', Object.entries(a.detail || {}).map(([k, v]) => `${k}: ${v}`).join(', ') || '-', a.ip || '-'])}
+        empty="No activity yet." />}
+    </>
+  )
+}

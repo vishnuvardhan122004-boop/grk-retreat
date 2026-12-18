@@ -20,6 +20,10 @@ api = [
     path("payments/razorpay/webhook/", b.razorpay_webhook),
     path("auth/token/", b.StaffTokenView.as_view()),
     path("checkin/", b.CheckInView.as_view()),
+    path("checkin/lookup/", b.CheckInLookupView.as_view()),
+    path("bookings/<str:reference>/qr.png", b.BookingQRView.as_view()),
+    path("admin-api/bookings/", b.AdminBookingsView.as_view()),
+    path("admin-api/activity/", b.AdminActivityView.as_view()),
     path("admin-api/dashboard/", b.DashboardView.as_view()),
     path("admin-api/bookings.csv", b.BookingsCSVView.as_view()),
 ]

@@ -180,27 +180,63 @@ class StaffTokenView(APIView):
             return err("Invalid credentials.", "invalid_credentials", 401)
         token, _ = Token.objects.get_or_create(user=user)
         AuditLog.log("auth.login", actor=user.username, ip=client_ip(request))
-        return Response({"token": token.key})
+        return Response({"token": token.key, "username": user.username, "is_superuser": user.is_superuser})
 
 
 class CheckInView(APIView):
+    """Staff only. POST {code, admit?}. Without `admit` all remaining guests are admitted."""
     permission_classes = [IsAdminUser]
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "checkin"
 
     def post(self, request):
-        code = request.data.get("code", "")
         try:
-            t = services.check_in(code, request.user, ip=client_ip(request))
+            admit = request.data.get("admit")
+            if admit is not None:
+                admit = int(admit)
+            result = services.check_in(request.data.get("code", ""), request.user, ip=client_ip(request), admit=admit)
+        except (TypeError, ValueError):
+            return err("Invalid guest count.", "invalid_count")
         except services.BookingError as e:
             return err(e.message, e.code, 409 if e.code == "already_checked_in" else 400)
-        b = t.booking
-        return Response({"ticket_id": t.ticket_id, "holder": b.customer_name, "ticket_type": b.ticket_type.name,
-                         "checked_in_at": t.checked_in_at})
+        return Response(result)
+
+
+class CheckInLookupView(APIView):
+    """Staff scans a QR: show who/how many before admitting (does not change anything)."""
+    permission_classes = [IsAdminUser]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "checkin"
+
+    def post(self, request):
+        try:
+            return Response(services.lookup_booking(request.data.get("code", ""), request.user, ip=client_ip(request)))
+        except services.BookingError as e:
+            return err(e.message, e.code)
+
+
+class BookingQRView(APIView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "lookup"
+
+    def get(self, request, reference):
+        booking = get_booking_or_404(reference, request.query_params.get("token"))
+        if booking is None or booking.status != Booking.Status.PAID:
+            return err("Ticket not found.", "not_found", 404)
+        resp = HttpResponse(services.booking_qr_png(booking), content_type="image/png")
+        if request.query_params.get("download"):
+            resp["Content-Disposition"] = f'attachment; filename="{booking.reference}.png"'
+        resp["Cache-Control"] = "private, no-store"
+        return resp
+
+
+class IsSuperUser(IsAdminUser):
+    def has_permission(self, request, view):
+        return bool(request.user and request.user.is_active and request.user.is_superuser)
 
 
 class DashboardView(APIView):
-    permission_classes = [IsAdminUser]
+    permission_classes = [IsSuperUser]
 
     def get(self, request):
         paid = Booking.objects.filter(status=Booking.Status.PAID)
@@ -234,7 +270,7 @@ def _csv_safe(v):
 
 
 class BookingsCSVView(APIView):
-    permission_classes = [IsAdminUser]
+    permission_classes = [IsSuperUser]
 
     def get(self, request):
         AuditLog.log("export.bookings_csv", actor=request.user.username, ip=client_ip(request))
@@ -246,3 +282,50 @@ class BookingsCSVView(APIView):
             w.writerow([b.reference, b.status, _csv_safe(b.customer_name), _csv_safe(b.customer_phone),
                         _csv_safe(b.customer_email), b.ticket_type.name, b.quantity, b.total, b.created_at.isoformat()])
         return resp
+
+
+class AdminBookingsView(APIView):
+    """Superuser: searchable booking list (?q=, ?status=, ?page=)."""
+    permission_classes = [IsSuperUser]
+
+    def get(self, request):
+        qs = Booking.objects.select_related("ticket_type").prefetch_related("tickets")
+        status_ = request.query_params.get("status")
+        if status_:
+            qs = qs.filter(status=status_)
+        q = request.query_params.get("q", "").strip()
+        if q:
+            qs = qs.filter(Q(reference__icontains=q) | Q(customer_name__icontains=q)
+                           | Q(customer_phone__icontains=q) | Q(customer_email__icontains=q))
+        try:
+            page = max(int(request.query_params.get("page", 1)), 1)
+        except ValueError:
+            page = 1
+        size = 50
+        total = qs.count()
+        rows = []
+        for b in qs[(page - 1) * size: page * size]:
+            guests = [t for t in b.tickets.all() if t.status != Ticket.Status.VOID]
+            rows.append({
+                "reference": b.reference, "status": b.status, "name": b.customer_name, "phone": b.customer_phone,
+                "email": b.customer_email, "ticket_type": b.ticket_type.name, "quantity": b.quantity,
+                "total": str(b.total), "created_at": b.created_at, "paid_at": b.paid_at,
+                "guests": len(guests), "admitted": sum(1 for t in guests if t.status == Ticket.Status.CHECKED_IN),
+            })
+        return Response({"count": total, "page": page, "page_size": size, "results": rows})
+
+
+class AdminActivityView(APIView):
+    """Superuser: latest audit trail (bookings, payments, webhooks, logins, check-ins)."""
+    permission_classes = [IsSuperUser]
+
+    def get(self, request):
+        qs = AuditLog.objects.all()
+        action = request.query_params.get("action")
+        if action:
+            qs = qs.filter(action__startswith=action)
+        return Response([
+            {"at": a.created_at, "action": a.action, "actor": a.actor, "target": a.target,
+             "ip": a.ip_address, "detail": a.detail}
+            for a in qs[:200]
+        ])

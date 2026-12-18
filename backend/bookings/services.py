@@ -122,7 +122,21 @@ def mark_failed(order_id, payment_id=None):
 
 
 # ---- QR / check-in ----
+# One QR per booking covers every guest. Staff admit some or all guests; each admitted guest is a Ticket row
+# marked checked in, so a booking can never admit more guests than it paid for.
 
+def booking_qr_payload(booking: Booking) -> str:
+    return signing.dumps({"b": booking.reference}, salt=settings.TICKET_SIGNING_SALT, compress=True)
+
+
+def booking_qr_png(booking: Booking) -> bytes:
+    img = qrcode.make(booking_qr_payload(booking), box_size=8, border=3)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+# kept for per-ticket codes issued earlier
 def qr_payload(ticket: Ticket) -> str:
     return signing.dumps({"t": ticket.ticket_id}, salt=settings.TICKET_SIGNING_SALT, compress=True)
 
@@ -134,22 +148,58 @@ def qr_png(ticket: Ticket) -> bytes:
     return buf.getvalue()
 
 
-@transaction.atomic
-def check_in(code: str, staff_user, ip=None):
+def _resolve(code: str, staff_user, ip, lock=False):
+    """Return (booking, only_ticket_or_None) for a scanned code, or raise BookingError."""
     try:
-        data = signing.loads(code, salt=settings.TICKET_SIGNING_SALT)
+        data = signing.loads(code or "", salt=settings.TICKET_SIGNING_SALT)
     except signing.BadSignature:
         AuditLog.log("checkin.invalid", actor=staff_user, ip=ip)
         raise BookingError("Invalid ticket.", "invalid_ticket")
-    ticket = (Ticket.objects.select_for_update().select_related("booking").filter(ticket_id=data["t"]).first())
-    if ticket is None or ticket.booking.status != Booking.Status.PAID or ticket.status == Ticket.Status.VOID:
+    qs = Booking.objects.select_related("ticket_type", "event")
+    if lock:
+        qs = qs.select_for_update(of=("self",))
+    only = None
+    if "b" in data:
+        booking = qs.filter(reference=data["b"]).first()
+    else:
+        only = Ticket.objects.filter(ticket_id=data.get("t")).first()
+        booking = qs.filter(pk=only.booking_id).first() if only else None
+    if booking is None or booking.status != Booking.Status.PAID:
         raise BookingError("Invalid ticket.", "invalid_ticket")
-    if ticket.status == Ticket.Status.CHECKED_IN:
-        AuditLog.log("checkin.duplicate", actor=staff_user, target=ticket.ticket_id, ip=ip)
-        raise BookingError(f"Already checked in at {ticket.checked_in_at:%H:%M}.", "already_checked_in")
-    ticket.status = Ticket.Status.CHECKED_IN
-    ticket.checked_in_at = timezone.now()
-    ticket.checked_in_by = staff_user
-    ticket.save()
-    AuditLog.log("checkin.ok", actor=staff_user, target=ticket.ticket_id, ip=ip)
-    return ticket
+    return booking, only
+
+
+def _summary(booking: Booking) -> dict:
+    tickets = list(booking.tickets.exclude(status=Ticket.Status.VOID))
+    admitted = sum(1 for t in tickets if t.status == Ticket.Status.CHECKED_IN)
+    last = max((t.checked_in_at for t in tickets if t.checked_in_at), default=None)
+    return {
+        "reference": booking.reference, "holder": booking.customer_name, "phone": booking.customer_phone,
+        "ticket_type": booking.ticket_type.name, "guests": len(tickets), "admitted": admitted,
+        "remaining": len(tickets) - admitted, "last_checkin_at": last,
+    }
+
+
+def lookup_booking(code: str, staff_user, ip=None) -> dict:
+    booking, _ = _resolve(code, staff_user, ip)
+    return _summary(booking)
+
+
+@transaction.atomic
+def check_in(code: str, staff_user, ip=None, admit=None):
+    booking, only = _resolve(code, staff_user, ip, lock=True)
+    pending = list(booking.tickets.select_for_update().filter(status=Ticket.Status.VALID).order_by("id"))
+    if only is not None:  # legacy single-ticket code admits exactly that ticket
+        pending, admit = [t for t in pending if t.id == only.id], 1
+    if not pending:
+        AuditLog.log("checkin.duplicate", actor=staff_user, target=booking.reference, ip=ip)
+        raise BookingError("All guests on this ticket are already checked in.", "already_checked_in")
+    n = len(pending) if admit is None else int(admit)
+    if n < 1 or n > len(pending):
+        raise BookingError(f"Only {len(pending)} guest(s) left to admit.", "invalid_count")
+    now = timezone.now()
+    for t in pending[:n]:
+        t.status, t.checked_in_at, t.checked_in_by = Ticket.Status.CHECKED_IN, now, staff_user
+        t.save()
+    AuditLog.log("checkin.ok", actor=staff_user, target=booking.reference, ip=ip, admitted=n)
+    return {**_summary(booking), "just_admitted": n}

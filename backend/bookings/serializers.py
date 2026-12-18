@@ -30,30 +30,42 @@ class VerifyPaymentSerializer(serializers.Serializer):
 
 
 class TicketSerializer(serializers.ModelSerializer):
-    qr_url = serializers.SerializerMethodField()
+    serial = serializers.SerializerMethodField()
 
     class Meta:
         model = Ticket
-        fields = ["ticket_id", "status", "qr_url"]
+        fields = ["ticket_id", "serial", "status"]
 
-    def get_qr_url(self, obj):
-        request = self.context["request"]
-        token = obj.booking.access_token
-        return request.build_absolute_uri(f"/api/v1/tickets/{obj.ticket_id}/qr.png?token={token}")
+    def get_serial(self, obj):
+        return self.context.get("serials", {}).get(obj.pk)
 
 
 class BookingSerializer(serializers.ModelSerializer):
     ticket_type = serializers.CharField(source="ticket_type.name")
     event = serializers.CharField(source="event.name")
     tickets = serializers.SerializerMethodField()
+    qr_url = serializers.SerializerMethodField()
+    admitted = serializers.SerializerMethodField()
 
     class Meta:
         model = Booking
         fields = ["reference", "event", "ticket_type", "quantity", "customer_name", "customer_email",
-                  "subtotal", "tax", "fee", "total", "status", "expires_at", "paid_at", "tickets"]
+                  "subtotal", "tax", "fee", "total", "status", "expires_at", "paid_at", "qr_url", "admitted",
+                  "tickets"]
+
+    def get_qr_url(self, obj):
+        if obj.status != Booking.Status.PAID:
+            return None
+        request = self.context["request"]
+        return request.build_absolute_uri(f"/api/v1/bookings/{obj.reference}/qr.png?token={obj.access_token}")
+
+    def get_admitted(self, obj):
+        return obj.tickets.filter(status=Ticket.Status.CHECKED_IN).count()
 
     def get_tickets(self, obj):
         # Tickets are exposed only for verified-paid bookings.
         if obj.status != Booking.Status.PAID:
             return []
-        return TicketSerializer(obj.tickets.all(), many=True, context=self.context).data
+        tickets = list(obj.tickets.order_by("id"))
+        serials = {t.pk: f"{obj.reference}-{i}" for i, t in enumerate(tickets, 1)}
+        return TicketSerializer(tickets, many=True, context={**self.context, "serials": serials}).data

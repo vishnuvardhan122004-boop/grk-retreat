@@ -48,15 +48,23 @@ export default function Confirmation() {
               <p>{b.quantity} × {b.ticket_type} · {b.event}</p>
               <p className="mt-1">Total paid: <span className="text-gold">{inr(b.total)}</span></p>
             </div>
-            {b.tickets.map((t, i) => (
-              <div key={t.ticket_id} className="mt-6 flex flex-col items-center gap-3 border border-gold/40 bg-coal p-6">
-                <p className="text-sm uppercase tracking-widest text-neutral-500">Ticket {i + 1} of {b.tickets.length}</p>
-                <img src={api.qrUrl(t)} alt={`QR code for ${t.ticket_id}`} className="h-56 w-56 bg-white p-2" />
-                <p className="font-mono text-white">{t.ticket_id}</p>
-                <a className="btn btn-line !min-h-[40px]" href={`${api.qrUrl(t)}&download=1`}><Download size={16} />Download</a>
+            {b.status === 'paid' && (
+              <div className="mt-6 flex flex-col items-center gap-3 border border-gold/40 bg-coal p-6">
+                <p className="text-sm uppercase tracking-widest text-neutral-500">One entry pass for {b.quantity} {b.quantity > 1 ? 'guests' : 'guest'}</p>
+                <img src={b.qr_url} alt={`Entry QR code for booking ${b.reference}`} className="h-60 w-60 bg-white p-2" />
+                <p className="font-mono text-2xl tracking-wider text-white">{b.reference}</p>
+                <a className="btn btn-line !min-h-[40px]" href={`${b.qr_url}&download=1`}><Download size={16} />Download QR</a>
+                <ul className="mt-2 w-full divide-y divide-white/10 border-t border-white/10 text-sm">
+                  {b.tickets.map((t) => (
+                    <li key={t.ticket_id} className="flex justify-between py-2 text-neutral-300">
+                      <span className="font-mono">{t.serial}</span>
+                      <span className={t.status === 'checked_in' ? 'text-gold' : 'text-neutral-500'}>{t.status === 'checked_in' ? 'Entered' : 'Not entered yet'}</span>
+                    </li>
+                  ))}
+                </ul>
               </div>
-            ))}
-            {b.status === 'paid' && <p className="mt-6 text-sm text-neutral-500">Save this page link - it is your access to these tickets. Show the QR code at the gate.</p>}
+            )}
+            {b.status === 'paid' && <p className="mt-6 text-sm text-neutral-500">Save this page link - it is your access to these tickets. Show this one QR code at the gate - everyone in your group can be admitted with it.</p>}
             <Link to="/" className="btn btn-line mt-8 w-full">Back to event</Link>
           </>
         )}
