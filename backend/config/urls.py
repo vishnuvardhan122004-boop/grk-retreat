@@ -17,6 +17,17 @@ admin.site.site_header = "GRK Retreat Admin"
 admin.site.site_title = "GRK Retreat Admin"
 admin.site.index_title = "Manage event, images, tickets and bookings"
 
+def healthz(request):
+    from django.db import connection
+    from django.http import JsonResponse
+
+    try:
+        connection.ensure_connection()
+    except Exception:  # noqa: BLE001
+        return JsonResponse({"status": "db_down"}, status=503)
+    return JsonResponse({"status": "ok"})
+
+
 api = [
     path("event/", CurrentEventView.as_view()),
     path("bookings/", b.CreateBookingView.as_view()),
@@ -38,6 +49,7 @@ api = [
 ]
 
 urlpatterns = [
+    path("healthz", healthz),
     path("admin/", admin.site.urls),
     path("api/v1/", include(api)),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),

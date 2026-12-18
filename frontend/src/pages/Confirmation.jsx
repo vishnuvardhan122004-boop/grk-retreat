@@ -17,7 +17,7 @@ export default function Confirmation() {
   useEffect(() => { load(); if (token) myBookings.add(reference, token) }, [load, reference, token])
   // Webhook may confirm slightly after the redirect: poll while pending.
   useEffect(() => {
-    if (b?.status !== 'pending') return
+    if (b?.status !== 'pending' || Date.now() - new Date(b.expires_at) > 10 * 60 * 1000) return
     const t = setInterval(load, 4000)
     return () => clearInterval(t)
   }, [b?.status, load])
@@ -39,9 +39,9 @@ export default function Confirmation() {
             ) : (
               <div className="text-center">
                 <Clock className="mx-auto text-gold" size={56} />
-                <h1 className="mt-4 text-3xl text-white">{b.status === 'pending' ? 'Confirming your payment…' : b.status === 'refund_due' ? 'Payment received, but tickets could not be issued' : 'Booking not confirmed'}</h1>
+                <h1 className="mt-4 text-3xl text-white">{b.status === 'pending' && new Date(b.expires_at) < new Date() ? 'We have not received your payment' : b.status === 'pending' ? 'Confirming your payment…' : b.status === 'refund_due' ? 'Payment received, but tickets could not be issued' : 'Booking not confirmed'}</h1>
                 <p className="mt-2 text-neutral-400">
-                  {b.status === 'pending' ? 'Waiting for the bank. This page updates automatically.' : b.status === 'refund_due' ? 'The event sold out while your payment was processing. You will be refunded; contact the organiser if needed.' : `Status: ${b.status}.`}
+                  {b.status === 'pending' && new Date(b.expires_at) < new Date() ? 'If money was deducted it will be refunded by your bank within a few days, or contact the organiser with booking ' + b.reference + '. You can book again from the event page.' : b.status === 'pending' ? 'Waiting for the bank. This page updates automatically.' : b.status === 'refund_due' ? 'The event sold out while your payment was processing. You will be refunded; contact the organiser if needed.' : `Status: ${b.status}.`}
                 </p>
               </div>
             )}

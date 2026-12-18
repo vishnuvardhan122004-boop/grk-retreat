@@ -1,8 +1,34 @@
 from decimal import Decimal
 
+import io
+
+from django.core.files.base import ContentFile
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
+
+
+def shrink(field, max_side=1920):
+    """Downscale big uploads (phone photos are often 8 MB+) so the site stays fast on mobile data."""
+    from PIL import Image, ImageOps
+
+    if not field or getattr(field, "_committed", True):
+        return
+    img = ImageOps.exif_transpose(Image.open(field.file))
+    if max(img.size) <= max_side and (field.name or "").lower().endswith((".jpg", ".jpeg", ".webp")):
+        field.file.seek(0)
+        return
+    img.thumbnail((max_side, max_side))
+    has_alpha = img.mode in ("RGBA", "LA", "P")
+    buf = io.BytesIO()
+    if has_alpha:
+        img.convert("RGBA").save(buf, "WEBP", quality=85)
+        ext = "webp"
+    else:
+        img.convert("RGB").save(buf, "JPEG", quality=84, optimize=True, progressive=True)
+        ext = "jpg"
+    base = (field.name or "image").rsplit("/", 1)[-1].rsplit(".", 1)[0]
+    field.save(f"{base}.{ext}", ContentFile(buf.getvalue()), save=False)
 
 
 class Event(models.Model):
@@ -69,6 +95,10 @@ class EventImage(models.Model):
     class Meta:
         ordering = ["placement", "order", "id"]
 
+    def save(self, *args, **kwargs):
+        shrink(self.image)
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return f"{self.get_placement_display()} #{self.order}"
 
@@ -84,6 +114,10 @@ class Experience(models.Model):
 
     class Meta:
         ordering = ["order", "id"]
+
+    def save(self, *args, **kwargs):
+        shrink(self.image)
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return self.title

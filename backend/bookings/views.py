@@ -18,12 +18,16 @@ from django.contrib.auth import authenticate
 from events.models import Event, TicketType
 
 from . import gateway, services
+from .auth import token_expired
 from .models import AuditLog, Booking, Payment, Ticket, WebhookEvent
 from .serializers import BookingSerializer, CreateBookingSerializer, VerifyPaymentSerializer
 
 
 def client_ip(request):
-    return request.META.get("REMOTE_ADDR")
+    """Real client IP behind the platform proxy (same logic DRF throttling uses, honours NUM_PROXIES)."""
+    from rest_framework.throttling import BaseThrottle
+
+    return BaseThrottle().get_ident(request)
 
 
 def err(message, code, http=400):
@@ -104,6 +108,8 @@ class BookingDetailView(APIView):
         booking = get_booking_or_404(reference, request.query_params.get("token"))
         if booking is None:
             return err("Booking not found.", "not_found", 404)
+        if booking.status == Booking.Status.PENDING:
+            booking = services.reconcile(booking)  # picks up payments whose callback/webhook never arrived
         return Response(BookingSerializer(booking, context={"request": request}).data)
 
 
@@ -195,14 +201,17 @@ class StaffTokenView(APIView):
     """Staff login for the check-in app and dashboard. Rate limited."""
 
     throttle_classes = [ScopedRateThrottle]
-    throttle_scope = "booking"
+    throttle_scope = "login"
 
     def post(self, request):
         user = authenticate(username=request.data.get("username"), password=request.data.get("password"))
         if user is None or not user.is_staff:
             AuditLog.log("auth.failed", actor=str(request.data.get("username", ""))[:60], ip=client_ip(request))
             return err("Invalid credentials.", "invalid_credentials", 401)
-        token, _ = Token.objects.get_or_create(user=user)
+        token, created = Token.objects.get_or_create(user=user)
+        if not created and token_expired(token):  # stale token: issue a fresh one
+            token.delete()
+            token = Token.objects.create(user=user)
         AuditLog.log("auth.login", actor=user.username, ip=client_ip(request))
         return Response({"token": token.key, "username": user.username, "is_superuser": user.is_superuser})
 

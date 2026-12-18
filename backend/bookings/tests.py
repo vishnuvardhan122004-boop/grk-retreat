@@ -43,6 +43,8 @@ class Base(TestCase):
         p = mock.patch("bookings.gateway.create_order", side_effect=fake_create_order)
         p.start()
         self.addCleanup(p.stop)
+        self.order_payments = mock.patch("bookings.gateway.order_payments", return_value=[]).start()
+        self.addCleanup(mock.patch.stopall)
 
     def book(self, qty=1, **over):
         data = {"ticket_type": self.tt.id, "quantity": qty, "name": "Asha", "phone": "9876543210",
@@ -476,3 +478,84 @@ class ReturningCustomerTests(Base):
                                       format="json").status_code for _ in range(5)]
         self.assertEqual(codes[:3], [200, 200, 200])
         self.assertIn(429, codes)
+
+
+class SeniorReviewTests(Base):
+    def test_lost_callback_is_recovered_by_reconciliation(self):
+        d = self.book(2).json()
+        self.order_payments.return_value = [{"id": "pay_lost", "status": "captured", "amount": d["razorpay"]["amount_paise"]}]
+        r = self.client.get(f"/api/v1/bookings/{d['reference']}/?token={d['access_token']}").json()
+        self.assertEqual((r["status"], len(r["tickets"])), ("paid", 2))
+        self.assertEqual(Payment.objects.get().razorpay_payment_id, "pay_lost")
+
+    def test_reconcile_ignores_wrong_amount_and_uncaptured(self):
+        d = self.book(1).json()
+        self.order_payments.return_value = [{"id": "p1", "status": "captured", "amount": 100},
+                                             {"id": "p2", "status": "failed", "amount": d["razorpay"]["amount_paise"]}]
+        r = self.client.get(f"/api/v1/bookings/{d['reference']}/?token={d['access_token']}").json()
+        self.assertEqual((r["status"], r["tickets"]), ("pending", []))
+
+    def test_gateway_down_during_reconcile_is_harmless(self):
+        d = self.book(1).json()
+        self.order_payments.side_effect = RuntimeError("down")
+        r = self.client.get(f"/api/v1/bookings/{d['reference']}/?token={d['access_token']}")
+        self.assertEqual((r.status_code, r.json()["status"]), (200, "pending"))
+
+    def test_expiry_job_reconciles_before_expiring(self):
+        d = self.book(1).json()
+        Booking.objects.update(expires_at=timezone.now() - timedelta(minutes=1))
+        self.order_payments.return_value = [{"id": "pay_x", "status": "captured", "amount": d["razorpay"]["amount_paise"]}]
+        services.expire_stale_bookings()
+        self.assertEqual(Booking.objects.get().status, "paid")
+
+    def test_gateway_failure_releases_hold(self):
+        with mock.patch("bookings.gateway.create_order", side_effect=RuntimeError("razorpay down")):
+            self.assertEqual(self.book(4).status_code, 400)
+        self.assertEqual(Booking.objects.get().status, "cancelled")
+        self.assertEqual(self.tt.available(), 5)
+
+    def test_idempotency_key_reuse_with_different_payload_rejected(self):
+        h = {"HTTP_IDEMPOTENCY_KEY": "k1"}
+        base = {"ticket_type": self.tt.id, "quantity": 1, "name": "A", "phone": "9876543210", "email": "a@example.com", "accept_terms": True}
+        self.assertEqual(self.client.post("/api/v1/bookings/", base, format="json", **h).status_code, 201)
+        self.assertEqual(self.client.post("/api/v1/bookings/", {**base, "quantity": 2}, format="json", **h).status_code, 400)
+        self.assertEqual(self.client.post("/api/v1/bookings/", base, format="json", HTTP_IDEMPOTENCY_KEY="x" * 100).status_code, 400)
+
+    def test_cap_on_open_holds_per_phone(self):
+        self.tt.total_inventory = 50
+        self.tt.save()
+        for _ in range(3):
+            self.assertEqual(self.book(1).status_code, 201)
+        r = self.book(1)
+        self.assertEqual((r.status_code, r.json()["error"]["code"]), (400, "too_many_holds"))
+        self.assertEqual(self.book(1, phone="9111111111", email="b@example.com").status_code, 201)
+
+    def test_staff_token_expires(self):
+        from rest_framework.authtoken.models import Token
+        User = get_user_model()
+        User.objects.create_user("gate", password="pw-long-enough-1", is_staff=True)
+        c = APIClient()
+        tok = c.post("/api/v1/auth/token/", {"username": "gate", "password": "pw-long-enough-1"}, format="json").json()["token"]
+        Token.objects.update(created=timezone.now() - timedelta(hours=17))
+        c.credentials(HTTP_AUTHORIZATION=f"Token {tok}")
+        self.assertEqual(c.post("/api/v1/checkin/lookup/", {"code": "x"}, format="json").status_code, 401)
+        fresh = APIClient().post("/api/v1/auth/token/", {"username": "gate", "password": "pw-long-enough-1"}, format="json")
+        self.assertEqual(fresh.status_code, 200)
+
+    def test_health_endpoint(self):
+        r = self.client.get("/healthz")
+        self.assertEqual((r.status_code, r.json()["status"]), (200, "ok"))
+
+    def test_large_uploads_are_downscaled(self):
+        import io
+        import tempfile
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image
+        from events.models import EventImage
+        buf = io.BytesIO()
+        Image.new("RGB", (4000, 3000), "blue").save(buf, "PNG")
+        with override_settings(MEDIA_ROOT=tempfile.mkdtemp()):
+            im = EventImage.objects.create(event=self.event, image=SimpleUploadedFile("big.png", buf.getvalue(), content_type="image/png"))
+            out = Image.open(im.image.path)
+            self.assertLessEqual(max(out.size), 1920)
+            self.assertTrue(im.image.name.endswith(".jpg"))

@@ -25,7 +25,7 @@ export default function Booking() {
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState(null)
   const [booking, setBooking] = useState(null)
-  const [idem] = useState(() => crypto.randomUUID())
+  const [idem, setIdem] = useState(() => crypto.randomUUID())
 
   const ticket = useMemo(() => event?.ticket_types.find((t) => t.id === ticketId), [event, ticketId])
   // DISPLAY-ONLY estimate. The server recalculates the real amount and Razorpay charges that.
@@ -55,12 +55,19 @@ export default function Booking() {
   }
 
   async function pay() {
+    let idemRef = idem
     setBusy(true)
     setMsg(null)
     try {
       let b = booking
+      if (b && new Date(b.expires_at) <= new Date()) {
+        // The hold lapsed: never reuse the old order. Start a fresh booking (and fresh idempotency key).
+        const fresh = crypto.randomUUID()
+        setIdem(fresh); setBooking(null); b = null
+        idemRef = fresh
+      }
       if (!b) {
-        b = await api.createBooking({ ticket_type: ticket.id, quantity: qty, accept_terms: accepted, ...form, phone: form.phone.replace(/[\s-]/g, '') }, idem)
+        b = await api.createBooking({ ticket_type: ticket.id, quantity: qty, accept_terms: accepted, ...form, phone: form.phone.replace(/[\s-]/g, '') }, idemRef)
         setBooking(b)
         myBookings.add(b.reference, b.access_token)
       }
@@ -70,7 +77,13 @@ export default function Booking() {
         prefill: { name: form.name, email: form.email, contact: form.phone },
       })
       // Only the backend can confirm payment. We send the proof and wait for its verdict.
-      await api.verifyPayment(b.reference, { access_token: b.access_token, ...r })
+      try {
+        await api.verifyPayment(b.reference, { access_token: b.access_token, ...r })
+      } catch (ve) {
+        // Money may have left the account even if this call failed (flaky network). The ticket page asks the
+        // server to re-check with Razorpay, so go there unless the server explicitly rejected the signature.
+        if (ve.code === 'bad_signature') throw ve
+      }
       navigate(`/booking/${b.reference}?token=${encodeURIComponent(b.access_token)}`)
     } catch (e) {
       if (e.message === 'dismissed') setMsg('Payment window closed. Your tickets are held for a few minutes - you can try again.')

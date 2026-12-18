@@ -29,3 +29,7 @@ def verify_webhook_signature(body: bytes, signature: str) -> bool:
         return False
     expected = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
     return hmac.compare_digest(expected, signature or "")
+
+
+def order_payments(order_id: str) -> list:
+    return _client().order.payments(order_id).get("items", [])

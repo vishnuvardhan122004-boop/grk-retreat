@@ -7,6 +7,7 @@ from django.conf import settings
 from django.core import signing
 from django.db import transaction
 from django.db.models import Max
+from django.db.models import Q as models_Q
 from django.utils import timezone
 
 from events.models import Event, TicketType
@@ -33,50 +34,94 @@ def compute_price(ticket_type: TicketType, quantity: int) -> dict:
 
 
 def expire_stale_bookings(now=None) -> int:
+    """Release lapsed holds. Anything that might have been paid is reconciled with Razorpay first."""
     now = now or timezone.now()
+    lapsed = Booking.objects.filter(status=Booking.Status.PENDING, expires_at__lte=now)
+    for b in lapsed.prefetch_related("payments")[:50]:
+        reconcile(b)
     return Booking.objects.filter(status=Booking.Status.PENDING, expires_at__lte=now).update(
         status=Booking.Status.EXPIRED
     )
 
 
-@transaction.atomic
-def create_booking(*, ticket_type_id, quantity, name, phone, email, accept_terms, idempotency_key=None, ip=None):
+MAX_OPEN_HOLDS = 3  # unpaid bookings one phone/email may hold at once (stops bots hoarding stock)
+
+
+def _reserve(*, ticket_type_id, quantity, name, phone, email, accept_terms, idempotency_key):
+    """Short DB transaction: validate, lock stock row, create the PENDING booking (the hold)."""
     if not accept_terms:
         raise BookingError("Terms and conditions must be accepted.", "terms_not_accepted")
-    if idempotency_key:
-        existing = Booking.objects.filter(idempotency_key=idempotency_key).first()
-        if existing:
-            return existing, existing.payments.first()
-
-    # Lock the ticket type row so concurrent buyers cannot oversell (PostgreSQL row lock).
-    tt = TicketType.objects.select_for_update().select_related("event").filter(pk=ticket_type_id).first()
-    now = timezone.now()
-    if tt is None or not tt.on_sale(now):
-        raise BookingError("This ticket is not currently on sale.", "not_on_sale")
-    if not (tt.min_per_booking <= quantity <= tt.max_per_booking):
-        raise BookingError(
-            f"Quantity must be between {tt.min_per_booking} and {tt.max_per_booking}.", "invalid_quantity"
+    if idempotency_key and len(idempotency_key) > 64:
+        raise BookingError("Invalid Idempotency-Key.", "invalid_idempotency_key")
+    with transaction.atomic():
+        if idempotency_key:
+            existing = Booking.objects.filter(idempotency_key=idempotency_key).first()
+            if existing:
+                if (existing.ticket_type_id, existing.quantity, existing.customer_email.lower()) != (
+                        ticket_type_id, quantity, email.lower()):
+                    raise BookingError("Idempotency-Key was already used for a different booking.", "idempotency_conflict")
+                return existing, False
+        # Lock the ticket type row so concurrent buyers cannot oversell (PostgreSQL row lock).
+        tt = TicketType.objects.select_for_update().select_related("event").filter(pk=ticket_type_id).first()
+        now = timezone.now()
+        if tt is None or not tt.on_sale(now):
+            raise BookingError("This ticket is not currently on sale.", "not_on_sale")
+        if not (tt.min_per_booking <= quantity <= tt.max_per_booking):
+            raise BookingError(
+                f"Quantity must be between {tt.min_per_booking} and {tt.max_per_booking}.", "invalid_quantity")
+        open_holds = Booking.objects.filter(status=Booking.Status.PENDING, expires_at__gt=now).filter(
+            models_Q(customer_phone=phone) | models_Q(customer_email__iexact=email)).count()
+        if open_holds >= MAX_OPEN_HOLDS:
+            raise BookingError("You already have unpaid bookings in progress. Please complete or wait for them to expire.",
+                               "too_many_holds")
+        if tt.available(now) < quantity:
+            raise BookingError("Not enough tickets available.", "sold_out")
+        price = compute_price(tt, quantity)
+        booking = Booking.objects.create(
+            event=tt.event, ticket_type=tt, quantity=quantity,
+            customer_name=name, customer_phone=phone, customer_email=email,
+            unit_price=tt.price, idempotency_key=idempotency_key or None, terms_accepted_at=now,
+            expires_at=now + timedelta(minutes=settings.BOOKING_HOLD_MINUTES), **price,
         )
-    if tt.available(now) < quantity:
-        raise BookingError("Not enough tickets available.", "sold_out")
+        return booking, True
 
-    price = compute_price(tt, quantity)
-    booking = Booking.objects.create(
-        event=tt.event, ticket_type=tt, quantity=quantity,
-        customer_name=name, customer_phone=phone, customer_email=email,
-        unit_price=tt.price, idempotency_key=idempotency_key or None,
-        terms_accepted_at=now,
-        expires_at=now + timedelta(minutes=settings.BOOKING_HOLD_MINUTES),
-        **price,
-    )
-    paise = int(price["total"] * 100)
+
+def create_booking(*, ticket_type_id, quantity, name, phone, email, accept_terms, idempotency_key=None, ip=None):
+    expire_stale_bookings()  # lazy cleanup: no scheduler required
+    booking, created = _reserve(ticket_type_id=ticket_type_id, quantity=quantity, name=name, phone=phone,
+                                email=email, accept_terms=accept_terms, idempotency_key=idempotency_key)
+    if not created:
+        return booking, booking.payments.first()
+    # The Razorpay call happens OUTSIDE the transaction so no DB lock/connection is held during network I/O.
+    paise = int(booking.total * 100)
     try:
         order = gateway.create_order(paise, booking.reference)
-    except Exception as exc:  # gateway failure: do not keep the hold
+    except Exception as exc:  # gateway failure: release the hold immediately
+        Booking.objects.filter(pk=booking.pk).update(status=Booking.Status.CANCELLED)
+        AuditLog.log("booking.gateway_error", target=booking.reference, ip=ip, error=type(exc).__name__)
         raise BookingError("Payment gateway unavailable. Please try again.", "gateway_error") from exc
     payment = Payment.objects.create(booking=booking, razorpay_order_id=order["id"], amount_paise=paise)
-    AuditLog.log("booking.created", target=booking.reference, ip=ip, quantity=quantity, total=str(price["total"]))
+    AuditLog.log("booking.created", target=booking.reference, ip=ip, quantity=booking.quantity, total=str(booking.total))
     return booking, payment
+
+
+def reconcile(booking: Booking) -> Booking:
+    """Recover from a lost browser callback/webhook: ask Razorpay whether the order was actually paid."""
+    if booking.status not in (Booking.Status.PENDING, Booking.Status.EXPIRED):
+        return booking
+    for pay in booking.payments.all():
+        try:
+            items = gateway.order_payments(pay.razorpay_order_id)
+        except Exception:  # noqa: BLE001 - gateway down: try again on next poll
+            continue
+        for item in items:
+            if item.get("status") == "captured" and item.get("amount") == pay.amount_paise:
+                try:
+                    return mark_paid(booking.pk, item["id"], pay.razorpay_order_id, source="reconcile",
+                                     signature_verified=True)
+                except BookingError:
+                    pass
+    return Booking.objects.get(pk=booking.pk)
 
 
 @transaction.atomic
