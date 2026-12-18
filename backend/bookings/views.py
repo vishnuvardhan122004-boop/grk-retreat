@@ -295,8 +295,11 @@ class AdminBookingsView(APIView):
             qs = qs.filter(status=status_)
         q = request.query_params.get("q", "").strip()
         if q:
-            qs = qs.filter(Q(reference__icontains=q) | Q(customer_name__icontains=q)
-                           | Q(customer_phone__icontains=q) | Q(customer_email__icontains=q))
+            cond = (Q(reference__icontains=q) | Q(customer_name__icontains=q)
+                    | Q(customer_phone__icontains=q) | Q(customer_email__icontains=q))
+            if q[:1].upper() == "A" and q[1:].isdigit():  # search by serial like A12
+                cond |= Q(tickets__serial=int(q[1:]))
+            qs = qs.filter(cond).distinct()
         try:
             page = max(int(request.query_params.get("page", 1)), 1)
         except ValueError:
@@ -310,7 +313,7 @@ class AdminBookingsView(APIView):
                 "reference": b.reference, "status": b.status, "name": b.customer_name, "phone": b.customer_phone,
                 "email": b.customer_email, "ticket_type": b.ticket_type.name, "quantity": b.quantity,
                 "total": str(b.total), "created_at": b.created_at, "paid_at": b.paid_at,
-                "guests": len(guests), "admitted": sum(1 for t in guests if t.status == Ticket.Status.CHECKED_IN),
+                "serials": services.serial_range(guests), "guests": len(guests), "admitted": sum(1 for t in guests if t.status == Ticket.Status.CHECKED_IN),
             })
         return Response({"count": total, "page": page, "page_size": size, "results": rows})
 

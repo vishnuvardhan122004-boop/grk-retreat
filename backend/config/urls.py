@@ -5,7 +5,13 @@ from django.urls import include, path, re_path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 from bookings import views as b
+from events.admin_api import EventAdminView, SERIALIZERS, make_viewset
 from events.views import CurrentEventView
+from rest_framework.routers import SimpleRouter
+
+router = SimpleRouter()
+for _name in SERIALIZERS:
+    router.register(rf"admin-api/content/{_name}", make_viewset(_name), basename=f"content-{_name}")
 
 admin.site.site_header = "GRK Retreat Admin"
 admin.site.site_title = "GRK Retreat Admin"
@@ -22,6 +28,8 @@ api = [
     path("checkin/", b.CheckInView.as_view()),
     path("checkin/lookup/", b.CheckInLookupView.as_view()),
     path("bookings/<str:reference>/qr.png", b.BookingQRView.as_view()),
+    path("admin-api/event/", EventAdminView.as_view()),
+    *router.urls,
     path("admin-api/bookings/", b.AdminBookingsView.as_view()),
     path("admin-api/activity/", b.AdminActivityView.as_view()),
     path("admin-api/dashboard/", b.DashboardView.as_view()),

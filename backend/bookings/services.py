@@ -6,9 +6,10 @@ import qrcode
 from django.conf import settings
 from django.core import signing
 from django.db import transaction
+from django.db.models import Max
 from django.utils import timezone
 
-from events.models import TicketType
+from events.models import Event, TicketType
 
 from . import gateway
 from .models import AuditLog, Booking, Payment, Ticket
@@ -107,7 +108,12 @@ def mark_paid(booking_id, razorpay_payment_id, order_id, *, source, signature_ve
     booking.status = Booking.Status.PAID
     booking.paid_at = timezone.now()
     booking.save(update_fields=["status", "paid_at"])
-    Ticket.objects.bulk_create([Ticket(booking=booking) for _ in range(booking.quantity)])
+    # Sequential serials (A1, A2, ...). Serialised by locking the event row; unique constraint is the backstop.
+    Event.objects.select_for_update().get(pk=booking.event_id)
+    last = Ticket.objects.aggregate(m=Max("serial"))["m"] or 0
+    Ticket.objects.bulk_create(
+        [Ticket(booking=booking, serial=last + i) for i in range(1, booking.quantity + 1)]
+    )
     AuditLog.log("booking.paid", target=booking.reference, source=source)
     return booking
 
@@ -169,12 +175,19 @@ def _resolve(code: str, staff_user, ip, lock=False):
     return booking, only
 
 
+def serial_range(tickets) -> str:
+    nums = sorted(t.serial for t in tickets if t.serial)
+    if not nums:
+        return ""
+    return f"A{nums[0]}" if len(nums) == 1 else f"A{nums[0]}-A{nums[-1]}"
+
+
 def _summary(booking: Booking) -> dict:
     tickets = list(booking.tickets.exclude(status=Ticket.Status.VOID))
     admitted = sum(1 for t in tickets if t.status == Ticket.Status.CHECKED_IN)
     last = max((t.checked_in_at for t in tickets if t.checked_in_at), default=None)
     return {
-        "reference": booking.reference, "holder": booking.customer_name, "phone": booking.customer_phone,
+        "serials": serial_range(tickets), "reference": booking.reference, "holder": booking.customer_name, "phone": booking.customer_phone,
         "ticket_type": booking.ticket_type.name, "guests": len(tickets), "admitted": admitted,
         "remaining": len(tickets) - admitted, "last_checkin_at": last,
     }

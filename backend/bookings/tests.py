@@ -222,8 +222,8 @@ class QRAndAuthTests(Base):
 
     def test_one_qr_per_booking_with_serials(self):
         self.assertEqual(len(self.resp["tickets"]), 3)
-        self.assertEqual([t["serial"] for t in self.resp["tickets"]],
-                         [f"{self.booking.reference}-{i}" for i in (1, 2, 3)])
+        self.assertEqual([t["serial"] for t in self.resp["tickets"]], ["A1", "A2", "A3"])
+        self.assertEqual(self.resp["serials"], "A1-A3")
         url = self.resp["qr_url"]
         self.assertEqual(self.client.get(url.split("testserver")[1].split("?")[0]).status_code, 404)  # no token
         r = self.client.get(url.split("testserver")[1])
@@ -335,3 +335,117 @@ class PublicEventTests(Base):
     def test_unpublished_event_hidden(self):
         Event.objects.update(is_published=False)
         self.assertEqual(self.client.get("/api/v1/event/").status_code, 404)
+
+
+class SerialTests(Base):
+    def test_serials_are_sequential_across_bookings(self):
+        a = self.pay(self.book(2)).json()
+        b = self.pay(self.book(1)).json()
+        self.assertEqual(a["serials"], "A1-A2")
+        self.assertEqual(b["serials"], "A3")
+        self.assertEqual([t["serial"] for t in b["tickets"]], ["A3"])
+
+    def test_unpaid_has_no_serials(self):
+        self.book(1)
+        self.assertEqual(Ticket.objects.filter(serial__isnull=False).count(), 0)
+
+    def test_search_by_serial_and_lookup_shows_range(self):
+        User = get_user_model()
+        User.objects.create_superuser("boss", password="pw-long-enough-3")
+        User.objects.create_user("gate", password="pw-long-enough-1", is_staff=True)
+        self.pay(self.book(1))
+        b2 = self.pay(self.book(2)).json()
+        c = APIClient()
+        tok = c.post("/api/v1/auth/token/", {"username": "boss", "password": "pw-long-enough-3"}, format="json").json()["token"]
+        c.credentials(HTTP_AUTHORIZATION=f"Token {tok}")
+        r = c.get("/api/v1/admin-api/bookings/?q=A3").json()
+        self.assertEqual((r["count"], r["results"][0]["serials"]), (1, "A2-A3"))
+        g = APIClient()
+        t = g.post("/api/v1/auth/token/", {"username": "gate", "password": "pw-long-enough-1"}, format="json").json()["token"]
+        g.credentials(HTTP_AUTHORIZATION=f"Token {t}")
+        code = services.booking_qr_payload(Booking.objects.get(reference=b2["reference"]))
+        self.assertEqual(g.post("/api/v1/checkin/lookup/", {"code": code}, format="json").json()["serials"], "A2-A3")
+
+
+class ContentAdminTests(Base):
+    def setUp(self):
+        super().setUp()
+        User = get_user_model()
+        User.objects.create_superuser("boss", password="pw-long-enough-3")
+        User.objects.create_user("gate", password="pw-long-enough-1", is_staff=True)
+        self.boss = self.login("boss", "pw-long-enough-3")
+
+    def login(self, u, p):
+        c = APIClient()
+        tok = c.post("/api/v1/auth/token/", {"username": u, "password": p}, format="json").json()["token"]
+        c.credentials(HTTP_AUTHORIZATION=f"Token {tok}")
+        return c
+
+    def test_only_superuser_can_edit(self):
+        gate = self.login("gate", "pw-long-enough-1")
+        for url in ("/api/v1/admin-api/event/", "/api/v1/admin-api/content/tickets/", "/api/v1/admin-api/content/images/"):
+            self.assertIn(self.client.get(url).status_code, (401, 403))
+            self.assertEqual(gate.get(url).status_code, 403)
+            self.assertEqual(self.boss.get(url).status_code, 200)
+        self.assertEqual(gate.patch("/api/v1/admin-api/event/", {"name": "X"}, format="json").status_code, 403)
+
+    def test_edit_event_details_shows_on_public_site(self):
+        r = self.boss.patch("/api/v1/admin-api/event/", {"contact_phone": "+91 99999 11111",
+                            "instagram_url": "https://instagram.com/grk", "venue_address": "Somewhere"}, format="json")
+        self.assertEqual(r.status_code, 200)
+        pub = self.client.get("/api/v1/event/").json()
+        self.assertEqual((pub["contact_phone"], pub["venue_address"]), ("+91 99999 11111", "Somewhere"))
+
+    def test_edit_ticket_price_and_stock(self):
+        r = self.boss.patch(f"/api/v1/admin-api/content/tickets/{self.tt.id}/", {"price": "799", "total_inventory": 50}, format="json")
+        self.assertEqual(r.status_code, 200)
+        pub = self.client.get("/api/v1/event/").json()["ticket_types"][0]
+        self.assertEqual((pub["price"], pub["available"]), ("799.00", 50))
+
+    def test_cannot_reduce_stock_below_sold(self):
+        self.pay(self.book(3))
+        r = self.boss.patch(f"/api/v1/admin-api/content/tickets/{self.tt.id}/", {"total_inventory": 2}, format="json")
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(self.boss.patch(f"/api/v1/admin-api/content/tickets/{self.tt.id}/", {"total_inventory": 3}, format="json").status_code, 200)
+
+    def test_new_price_applies_to_new_bookings_only(self):
+        self.book(1)
+        self.boss.patch(f"/api/v1/admin-api/content/tickets/{self.tt.id}/", {"price": "1000"}, format="json")
+        self.book(1)
+        self.assertEqual(sorted(b.unit_price for b in Booking.objects.all()), [Decimal("699.00"), Decimal("1000.00")])
+
+    def test_cannot_delete_ticket_with_bookings_but_can_hide(self):
+        self.book(1)
+        self.assertEqual(self.boss.delete(f"/api/v1/admin-api/content/tickets/{self.tt.id}/").status_code, 409)
+        self.assertEqual(self.boss.patch(f"/api/v1/admin-api/content/tickets/{self.tt.id}/", {"is_active": False}, format="json").status_code, 200)
+        self.assertEqual(self.book(1).status_code, 400)
+
+    def test_image_upload_reorder_hide_delete(self):
+        import io
+        import tempfile
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image
+        buf = io.BytesIO()
+        Image.new("RGB", (20, 20), "red").save(buf, "PNG")
+        with override_settings(MEDIA_ROOT=tempfile.mkdtemp()):
+            f = SimpleUploadedFile("a.png", buf.getvalue(), content_type="image/png")
+            r = self.boss.post("/api/v1/admin-api/content/images/", {"image": f, "placement": "hero", "order": 1}, format="multipart")
+            self.assertEqual(r.status_code, 201, r.content)
+            iid = r.json()["id"]
+            self.assertEqual(len(self.client.get("/api/v1/event/").json()["images"]), 1)
+            self.boss.patch(f"/api/v1/admin-api/content/images/{iid}/", {"is_active": False}, format="json")
+            self.assertEqual(len(self.client.get("/api/v1/event/").json()["images"]), 0)
+            bad = SimpleUploadedFile("a.txt", b"hello", content_type="text/plain")
+            self.assertEqual(self.boss.post("/api/v1/admin-api/content/images/", {"image": bad}, format="multipart").status_code, 400)
+            self.assertEqual(self.boss.delete(f"/api/v1/admin-api/content/images/{iid}/").status_code, 204)
+
+    def test_programme_faq_rules_crud_and_audit(self):
+        for name, body in (("faqs", {"question": "Q?", "answer": "A."}), ("rules", {"title": "T", "body": "B"}),
+                           ("programme", {"title": "DJ", "start_time": "20:00"}), ("inclusions", {"kind": "standard", "text": "Food"}),
+                           ("experiences", {"title": "Fire"})):
+            r = self.boss.post(f"/api/v1/admin-api/content/{name}/", body, format="json")
+            self.assertEqual(r.status_code, 201, (name, r.content))
+            self.assertEqual(self.boss.patch(f"/api/v1/admin-api/content/{name}/{r.json()['id']}/", {"order": 5}, format="json").status_code, 200)
+        acts = [a["action"] for a in self.boss.get("/api/v1/admin-api/activity/?action=admin").json()]
+        self.assertIn("admin.faqs.create", acts)
+        self.assertIn("admin.rules.update", acts)

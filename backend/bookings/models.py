@@ -96,12 +96,18 @@ class Ticket(models.Model):
 
     booking = models.ForeignKey(Booking, on_delete=models.CASCADE, related_name="tickets")
     ticket_id = models.CharField(max_length=20, unique=True, default=new_ticket_id, editable=False)
+    # Sequential guest number shown to customers/staff as A1, A2, A3...
+    serial = models.PositiveIntegerField(null=True, blank=True, unique=True, editable=False)
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.VALID)
     checked_in_at = models.DateTimeField(null=True, blank=True)
     checked_in_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
 
+    @property
+    def serial_label(self):
+        return f"A{self.serial}" if self.serial else self.ticket_id
+
     def __str__(self):
-        return self.ticket_id
+        return self.serial_label
 
 
 class AuditLog(models.Model):
