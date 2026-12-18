@@ -3,8 +3,9 @@ import { Download, LogOut, RefreshCw } from 'lucide-react'
 import StaffLogin from '../components/StaffLogin'
 import { staffApi, staffSession } from '../services/api'
 import { inr } from '../lib'
+import EditSite from '../components/EditSite'
 
-const TABS = ['Overview', 'Bookings', 'Activity']
+const TABS = ['Overview', 'Bookings', 'Activity', 'Edit site']
 const ts = (v) => (v ? new Date(v).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '-')
 const badge = { paid: 'text-green-300', pending: 'text-amber-300', expired: 'text-neutral-500', failed: 'text-red-300', refund_due: 'text-red-300' }
 
@@ -24,7 +25,6 @@ export default function AdminConsole() {
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl text-white">GRK Retreat · Admin</h1>
         <div className="flex items-center gap-4 text-sm text-neutral-400">
-          <a className="hover:text-gold" href={`${import.meta.env.VITE_API_BASE_URL || ''}/admin/`} target="_blank" rel="noreferrer">Edit content & images</a>
           <button onClick={logout} className="flex items-center gap-1 hover:text-white"><LogOut size={16} />Sign out</button>
         </div>
       </div>
@@ -34,6 +34,7 @@ export default function AdminConsole() {
       {tab === 'Overview' && <Overview onAuthFail={logout} />}
       {tab === 'Bookings' && <Bookings />}
       {tab === 'Activity' && <Activity />}
+      {tab === 'Edit site' && <EditSite />}
     </main>
   )
 }
@@ -107,7 +108,7 @@ function Bookings() {
   return (
     <>
       <div className="mb-4 flex flex-col gap-3 sm:flex-row">
-        <input className="input" placeholder="Search name, phone, email or reference" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="input" placeholder="Search name, phone, email, reference or serial (A12)" value={q} onChange={(e) => setQ(e.target.value)} />
         <select className="input sm:w-48" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1) }} aria-label="Status filter">
           <option value="">All statuses</option>
           {['paid', 'pending', 'expired', 'failed', 'refund_due'].map((x) => <option key={x} value={x}>{x}</option>)}
@@ -116,8 +117,8 @@ function Bookings() {
       <State s={s} />
       {d && (
         <>
-          <Table head={['Reference', 'Guest', 'Phone', 'Ticket', 'Total', 'Status', 'In', 'Booked']}
-            rows={d.results.map((b) => [<span className="font-mono">{b.reference}</span>, <>{b.name}<br /><span className="text-xs text-neutral-500">{b.email}</span></>, b.phone, `${b.quantity} × ${b.ticket_type}`, inr(b.total), <span className={badge[b.status]}>{b.status}</span>, `${b.admitted}/${b.guests}`, ts(b.created_at)])}
+          <Table head={['Serials', 'Reference', 'Guest', 'Phone', 'Ticket', 'Total', 'Status', 'In', 'Booked']}
+            rows={d.results.map((b) => [<span className="font-mono text-gold">{b.serials || '-'}</span>, <span className="font-mono">{b.reference}</span>, <>{b.name}<br /><span className="text-xs text-neutral-500">{b.email}</span></>, b.phone, `${b.quantity} × ${b.ticket_type}`, inr(b.total), <span className={badge[b.status]}>{b.status}</span>, `${b.admitted}/${b.guests}`, ts(b.created_at)])}
             empty="No bookings match." />
           <div className="mt-4 flex items-center justify-between text-sm text-neutral-400">
             <span>{d.count} booking{d.count === 1 ? '' : 's'}</span>

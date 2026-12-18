@@ -10,22 +10,24 @@ export class ApiError extends Error {
   }
 }
 
-async function request(path, { method = 'GET', body, headers = {}, raw = false } = {}) {
+async function request(path, { method = 'GET', body, headers = {}, raw = false, form = false } = {}) {
   let res
   try {
     res = await fetch(`${BASE}/api/v1${path}`, {
       method,
-      headers: { 'Content-Type': 'application/json', ...headers },
-      body: body ? JSON.stringify(body) : undefined,
+      headers: { ...(form ? {} : { 'Content-Type': 'application/json' }), ...headers },
+      body: body ? (form ? body : JSON.stringify(body)) : undefined,
     })
   } catch {
     throw new ApiError('Cannot reach the server. Check your connection and try again.', 'network', 0)
   }
   if (res.ok && raw) return res
+  if (res.status === 204) return {}
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
     const msg = data?.error?.message || 'Something went wrong. Please try again.'
-    throw new ApiError(msg, data?.error?.code, res.status, data?.error ? undefined : data)
+    const fieldMsg = !data?.error && typeof data === 'object' ? Object.entries(data).map(([k, v]) => `${k}: ${[].concat(v).join(' ')}`).join(' · ') : null
+    throw new ApiError(fieldMsg || msg, data?.error?.code, res.status, data?.error ? undefined : data)
   }
   return data
 }
@@ -63,6 +65,12 @@ export const staffApi = {
   dashboard: () => guarded(() => request('/admin-api/dashboard/', { headers: auth() })),
   bookings: (params) => guarded(() => request(`/admin-api/bookings/?${new URLSearchParams(params)}`, { headers: auth() })),
   activity: (action = '') => guarded(() => request(`/admin-api/activity/${action ? `?action=${action}` : ''}`, { headers: auth() })),
+  getEvent: () => guarded(() => request('/admin-api/event/', { headers: auth() })),
+  saveEvent: (body) => guarded(() => request('/admin-api/event/', { method: 'PATCH', body, headers: auth() })),
+  list: (res) => guarded(() => request(`/admin-api/content/${res}/`, { headers: auth() })),
+  create: (res, body) => guarded(() => request(`/admin-api/content/${res}/`, { method: 'POST', body, headers: auth(), form: body instanceof FormData })),
+  update: (res, id, body) => guarded(() => request(`/admin-api/content/${res}/${id}/`, { method: 'PATCH', body, headers: auth(), form: body instanceof FormData })),
+  remove: (res, id) => guarded(() => request(`/admin-api/content/${res}/${id}/`, { method: 'DELETE', headers: auth() })),
   csv: async () => {
     const res = await request('/admin-api/bookings.csv', { headers: auth(), raw: true })
     const url = URL.createObjectURL(await res.blob())

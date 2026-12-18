@@ -52,7 +52,8 @@ export default function Confirmation() {
               <div className="mt-6 flex flex-col items-center gap-3 border border-gold/40 bg-coal p-6">
                 <p className="text-sm uppercase tracking-widest text-neutral-500">One entry pass for {b.quantity} {b.quantity > 1 ? 'guests' : 'guest'}</p>
                 <img src={b.qr_url} alt={`Entry QR code for booking ${b.reference}`} className="h-60 w-60 bg-white p-2" />
-                <p className="font-mono text-2xl tracking-wider text-white">{b.reference}</p>
+                <p className="font-display text-4xl text-gold">{b.serials}</p>
+                <p className="font-mono text-xs text-neutral-500">Booking {b.reference}</p>
                 <a className="btn btn-line !min-h-[40px]" href={`${b.qr_url}&download=1`}><Download size={16} />Download QR</a>
                 <ul className="mt-2 w-full divide-y divide-white/10 border-t border-white/10 text-sm">
                   {b.tickets.map((t) => (

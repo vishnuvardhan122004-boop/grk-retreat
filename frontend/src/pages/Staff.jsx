@@ -70,7 +70,8 @@ export default function Staff() {
       {info && (
         <section className="mt-4 border border-gold/50 bg-coal p-5" aria-live="polite">
           <p className="text-xs uppercase tracking-widest text-neutral-500">{info.ticket_type} · {info.reference}</p>
-          <p className="mt-1 text-2xl text-white">{info.holder}</p>
+          <p className="mt-1 font-display text-3xl text-gold">{info.serials}</p>
+          <p className="text-xl text-white">{info.holder}</p>
           <p className="mt-2 text-neutral-300">{info.guests} guest{info.guests > 1 ? 's' : ''} · already in: {info.admitted} · left: <strong className="text-gold">{info.remaining}</strong></p>
           {info.remaining > 0 ? (
             <>
