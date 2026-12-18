@@ -1,0 +1,32 @@
+from django.conf import settings
+from django.conf.urls.static import static
+from django.contrib import admin
+from django.urls import include, path
+from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
+
+from bookings import views as b
+from events.views import CurrentEventView
+
+admin.site.site_header = "GRK Retreat Admin"
+admin.site.site_title = "GRK Retreat Admin"
+admin.site.index_title = "Manage event, images, tickets and bookings"
+
+api = [
+    path("event/", CurrentEventView.as_view()),
+    path("bookings/", b.CreateBookingView.as_view()),
+    path("bookings/<str:reference>/", b.BookingDetailView.as_view()),
+    path("bookings/<str:reference>/verify-payment/", b.VerifyPaymentView.as_view()),
+    path("tickets/<str:ticket_id>/qr.png", b.TicketQRView.as_view()),
+    path("payments/razorpay/webhook/", b.razorpay_webhook),
+    path("auth/token/", b.StaffTokenView.as_view()),
+    path("checkin/", b.CheckInView.as_view()),
+    path("admin-api/dashboard/", b.DashboardView.as_view()),
+    path("admin-api/bookings.csv", b.BookingsCSVView.as_view()),
+]
+
+urlpatterns = [
+    path("admin/", admin.site.urls),
+    path("api/v1/", include(api)),
+    path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
+    path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema")),
+] + static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

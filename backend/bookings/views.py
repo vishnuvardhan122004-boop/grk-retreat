@@ -1,0 +1,248 @@
+import csv
+import json
+
+from django.conf import settings
+from django.db.models import Count, Q, Sum
+from django.http import HttpResponse
+from django.utils.crypto import constant_time_compare
+from django.views.decorators.csrf import csrf_exempt
+from drf_spectacular.utils import extend_schema
+from rest_framework import status
+from rest_framework.authtoken.models import Token
+from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
+from rest_framework.views import APIView
+from django.contrib.auth import authenticate
+
+from events.models import Event, TicketType
+
+from . import gateway, services
+from .models import AuditLog, Booking, Payment, Ticket, WebhookEvent
+from .serializers import BookingSerializer, CreateBookingSerializer, VerifyPaymentSerializer
+
+
+def client_ip(request):
+    return request.META.get("REMOTE_ADDR")
+
+
+def err(message, code, http=400):
+    return Response({"error": {"code": code, "message": message}}, status=http)
+
+
+def get_booking_or_404(reference, token):
+    """IDOR protection: reference alone is never enough; the unguessable token must match."""
+    b = Booking.objects.select_related("event", "ticket_type").filter(reference=reference).first()
+    if b is None or not token or not constant_time_compare(b.access_token, token):
+        return None
+    return b
+
+
+class CreateBookingView(APIView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "booking"
+
+    @extend_schema(request=CreateBookingSerializer)
+    def post(self, request):
+        s = CreateBookingSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        d = s.validated_data
+        try:
+            booking, payment = services.create_booking(
+                ticket_type_id=d["ticket_type"], quantity=d["quantity"], name=d["name"], phone=d["phone"],
+                email=d["email"], accept_terms=d["accept_terms"],
+                idempotency_key=request.headers.get("Idempotency-Key"), ip=client_ip(request),
+            )
+        except services.BookingError as e:
+            return err(e.message, e.code, 409 if e.code == "sold_out" else 400)
+        return Response({
+            "reference": booking.reference,
+            "access_token": booking.access_token,
+            "amount": str(booking.total),
+            "currency": "INR",
+            "expires_at": booking.expires_at,
+            "razorpay": {"key_id": settings.RAZORPAY_KEY_ID, "order_id": payment.razorpay_order_id,
+                         "amount_paise": payment.amount_paise},
+        }, status=201)
+
+
+class VerifyPaymentView(APIView):
+    """Called by the frontend after Razorpay checkout. The signature is checked server-side;
+    the client's claim of success is never trusted."""
+
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "lookup"
+
+    @extend_schema(request=VerifyPaymentSerializer)
+    def post(self, request, reference):
+        s = VerifyPaymentSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        d = s.validated_data
+        booking = get_booking_or_404(reference, d["access_token"])
+        if booking is None:
+            return err("Booking not found.", "not_found", 404)
+        payment = booking.payments.filter(razorpay_order_id=d["razorpay_order_id"]).first()
+        if payment is None:
+            return err("Order does not belong to this booking.", "order_mismatch", 400)
+        if not gateway.verify_payment_signature(d["razorpay_order_id"], d["razorpay_payment_id"],
+                                                d["razorpay_signature"]):
+            AuditLog.log("payment.bad_signature", target=booking.reference, ip=client_ip(request))
+            return err("Payment signature invalid.", "bad_signature", 400)
+        try:
+            booking = services.mark_paid(booking.pk, d["razorpay_payment_id"], d["razorpay_order_id"],
+                                         source="client_verify", signature_verified=True)
+        except services.BookingError as e:
+            return err(e.message, e.code)
+        return Response(BookingSerializer(booking, context={"request": request}).data)
+
+
+class BookingDetailView(APIView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "lookup"
+
+    def get(self, request, reference):
+        booking = get_booking_or_404(reference, request.query_params.get("token"))
+        if booking is None:
+            return err("Booking not found.", "not_found", 404)
+        return Response(BookingSerializer(booking, context={"request": request}).data)
+
+
+class TicketQRView(APIView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "lookup"
+
+    def get(self, request, ticket_id):
+        ticket = Ticket.objects.select_related("booking").filter(ticket_id=ticket_id).first()
+        token = request.query_params.get("token")
+        if (ticket is None or ticket.booking.status != Booking.Status.PAID or not token
+                or not constant_time_compare(ticket.booking.access_token, token)):
+            return err("Ticket not found.", "not_found", 404)
+        resp = HttpResponse(services.qr_png(ticket), content_type="image/png")
+        if request.query_params.get("download"):
+            resp["Content-Disposition"] = f'attachment; filename="{ticket.ticket_id}.png"'
+        resp["Cache-Control"] = "private, no-store"
+        return resp
+
+
+@csrf_exempt
+def razorpay_webhook(request):
+    """Server-to-server. Authenticated by HMAC signature; processed idempotently by event id."""
+    from django.http import JsonResponse
+
+    if request.method != "POST":
+        return JsonResponse({"error": "method_not_allowed"}, status=405)
+    body = request.body
+    if not gateway.verify_webhook_signature(body, request.headers.get("X-Razorpay-Signature", "")):
+        AuditLog.log("webhook.bad_signature", ip=client_ip(request))
+        return JsonResponse({"error": "bad_signature"}, status=400)
+    try:
+        payload = json.loads(body)
+    except ValueError:
+        return JsonResponse({"error": "bad_json"}, status=400)
+    event_id = request.headers.get("X-Razorpay-Event-Id") or payload.get("id") or ""
+    event_type = payload.get("event", "")
+    if not event_id:
+        return JsonResponse({"error": "missing_event_id"}, status=400)
+    _, created = WebhookEvent.objects.get_or_create(
+        event_id=event_id, defaults={"event_type": event_type, "payload": payload}
+    )
+    if not created:
+        return JsonResponse({"status": "duplicate_ignored"})
+
+    entity = payload.get("payload", {}).get("payment", {}).get("entity", {})
+    order_id, payment_id = entity.get("order_id"), entity.get("id")
+    payment = Payment.objects.filter(razorpay_order_id=order_id).first() if order_id else None
+    if payment:
+        if event_type in ("payment.captured", "order.paid"):
+            if entity.get("amount") == payment.amount_paise:
+                try:
+                    services.mark_paid(payment.booking_id, payment_id, order_id, source="webhook",
+                                       signature_verified=True)
+                except services.BookingError:
+                    AuditLog.log("webhook.amount_mismatch", target=payment.booking.reference)
+            else:
+                AuditLog.log("webhook.amount_mismatch", target=payment.booking.reference)
+        elif event_type == "payment.failed":
+            services.mark_failed(order_id, payment_id)
+    return JsonResponse({"status": "ok"})
+
+
+class StaffTokenView(APIView):
+    """Staff login for the check-in app and dashboard. Rate limited."""
+
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "booking"
+
+    def post(self, request):
+        user = authenticate(username=request.data.get("username"), password=request.data.get("password"))
+        if user is None or not user.is_staff:
+            AuditLog.log("auth.failed", actor=str(request.data.get("username", ""))[:60], ip=client_ip(request))
+            return err("Invalid credentials.", "invalid_credentials", 401)
+        token, _ = Token.objects.get_or_create(user=user)
+        AuditLog.log("auth.login", actor=user.username, ip=client_ip(request))
+        return Response({"token": token.key})
+
+
+class CheckInView(APIView):
+    permission_classes = [IsAdminUser]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "checkin"
+
+    def post(self, request):
+        code = request.data.get("code", "")
+        try:
+            t = services.check_in(code, request.user, ip=client_ip(request))
+        except services.BookingError as e:
+            return err(e.message, e.code, 409 if e.code == "already_checked_in" else 400)
+        b = t.booking
+        return Response({"ticket_id": t.ticket_id, "holder": b.customer_name, "ticket_type": b.ticket_type.name,
+                         "checked_in_at": t.checked_in_at})
+
+
+class DashboardView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def get(self, request):
+        paid = Booking.objects.filter(status=Booking.Status.PAID)
+        by_cat = paid.values("ticket_type__name").annotate(tickets=Sum("quantity"), revenue=Sum("total"))
+        inventory = [
+            {"ticket_type": t.name, "total": t.total_inventory, "available": t.available()}
+            for t in TicketType.objects.all()
+        ]
+        pay = Payment.objects.aggregate(
+            successful=Count("id", filter=Q(status=Payment.Status.CAPTURED)),
+            failed=Count("id", filter=Q(status=Payment.Status.FAILED)),
+        )
+        tickets = Ticket.objects.aggregate(
+            issued=Count("id"), checked_in=Count("id", filter=Q(status=Ticket.Status.CHECKED_IN))
+        )
+        return Response({
+            "total_bookings": Booking.objects.count(),
+            "paid_bookings": paid.count(),
+            "revenue": paid.aggregate(s=Sum("total"))["s"] or 0,
+            "sales_by_category": list(by_cat),
+            "payments": pay,
+            "inventory": inventory,
+            "checkins": tickets,
+            "refund_due": Booking.objects.filter(status=Booking.Status.REFUND_DUE).count(),
+        })
+
+
+def _csv_safe(v):
+    v = str(v)
+    return "'" + v if v[:1] in "=+-@" else v  # neutralise spreadsheet formula injection
+
+
+class BookingsCSVView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def get(self, request):
+        AuditLog.log("export.bookings_csv", actor=request.user.username, ip=client_ip(request))
+        resp = HttpResponse(content_type="text/csv")
+        resp["Content-Disposition"] = 'attachment; filename="bookings.csv"'
+        w = csv.writer(resp)
+        w.writerow(["reference", "status", "name", "phone", "email", "ticket_type", "quantity", "total", "created_at"])
+        for b in Booking.objects.select_related("ticket_type").iterator():
+            w.writerow([b.reference, b.status, _csv_safe(b.customer_name), _csv_safe(b.customer_phone),
+                        _csv_safe(b.customer_email), b.ticket_type.name, b.quantity, b.total, b.created_at.isoformat()])
+        return resp

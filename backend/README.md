@@ -1,0 +1,64 @@
+# GRK Retreat backend (Django REST + PostgreSQL + Razorpay)
+
+## Local setup
+```
+python -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env     # set DJANGO_DEBUG=True for local dev; SQLite is used if DATABASE_URL is unset
+python manage.py migrate
+python manage.py seed_grk          # creates the GRK Retreat event with PLACEHOLDER content
+python manage.py createsuperuser
+python manage.py runserver
+```
+Swagger UI: `/api/docs/` · OpenAPI schema: `/api/schema/`
+
+## Admin console (`/admin/`)
+Log in with the superuser. Open **Events → GRK Retreat** to edit everything on one page:
+event details, **hero carousel / about / gallery images** (upload, set placement and order, hide),
+ticket types (price, inventory, per-booking limits, sale window), programme, inclusions, rules, FAQs,
+tax/fee percentages, legal text and publish/unpublish. **Bookings** shows payments, tickets and refund-due
+bookings; **Audit logs** shows security-relevant actions.
+
+## Frontend API (base `/api/v1/`)
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `event/` | Published event with images, programme, tickets and live availability |
+| POST | `bookings/` | Create booking + Razorpay order. Body: `ticket_type, quantity, name, phone, email, accept_terms`. Optional `Idempotency-Key` header. Returns `reference, access_token, amount, razorpay{key_id, order_id, amount_paise}` |
+| POST | `bookings/{ref}/verify-payment/` | Body: `access_token, razorpay_order_id, razorpay_payment_id, razorpay_signature`. Signature checked server-side |
+| GET | `bookings/{ref}/?token=` | Status + tickets (tickets only when paid) |
+| GET | `tickets/{id}/qr.png?token=[&download=1]` | QR image |
+| POST | `payments/razorpay/webhook/` | Razorpay webhook (HMAC verified, idempotent by event id) |
+| POST | `auth/token/` | Staff login → token (`Authorization: Token …`) |
+| POST | `checkin/` | Staff only. Body `{code}` (QR contents) |
+| GET | `admin-api/dashboard/`, `admin-api/bookings.csv` | Staff only |
+
+Example create response:
+```json
+{"reference":"GRK-1A2B3C4D","access_token":"…","amount":"699.00","currency":"INR",
+ "expires_at":"2026-12-30T10:15:00Z",
+ "razorpay":{"key_id":"rzp_live_…","order_id":"order_…","amount_paise":69900}}
+```
+Errors: `{"error":{"code":"sold_out","message":"…"}}`. The success page must come from
+`verify-payment` / `GET bookings/{ref}` returning `status: "paid"`, never from the Razorpay checkout callback alone.
+
+## Payments & inventory
+- Prices are computed on the server (ticket price + event tax % + fee %). Client totals are display-only.
+- Unpaid bookings hold stock for `BOOKING_HOLD_MINUTES`; run `python manage.py expire_bookings` every minute (cron).
+  Lapsed holds stop counting immediately even before the command runs.
+- Payment arriving after expiry on a sold-out type becomes `refund_due` (no ticket issued) - refund in Razorpay.
+- Configure the Razorpay webhook to `https://<api>/api/v1/payments/razorpay/webhook/` with events
+  `payment.captured`, `payment.failed`, `order.paid`, and put its secret in `RAZORPAY_WEBHOOK_SECRET`.
+
+## Deployment
+1. Provision PostgreSQL; set env vars from `.env.example` (never commit real secrets).
+2. `docker build` (Dockerfile runs collectstatic, migrations and gunicorn) or run
+   `gunicorn config.wsgi` behind HTTPS (nginx/Railway/Render).
+3. Persist `MEDIA_ROOT` (volume or object storage) - admin-uploaded images live there. In production serve
+   `/media/` from nginx/CDN (Django only serves it in DEBUG).
+4. `python manage.py migrate && python manage.py seed_grk && python manage.py createsuperuser`.
+5. Schedule `expire_bookings` each minute.
+6. Run tests: `DJANGO_DEBUG=1 python manage.py test`.
+
+## Status
+28 automated tests (bookings, pricing, inventory, payments/webhooks, auth, QR check-in). Tested on SQLite only so far;
+run the suite against PostgreSQL and do a Razorpay test-mode end-to-end before launch. Not yet declared production-ready.

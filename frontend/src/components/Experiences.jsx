@@ -1,0 +1,24 @@
+import Section, { Img } from './Section'
+
+export default function Experiences({ event }) {
+  // Use admin-defined experiences; otherwise derive from the confirmed programme.
+  const items = event.experiences.length ? event.experiences : event.programme.map((p) => ({ ...p, details: '' }))
+  if (!items.length) return null
+  return (
+    <Section id="experiences" eyebrow="Included in your ticket" title="What awaits you">
+      <div className="grid gap-px bg-white/10 sm:grid-cols-2 lg:grid-cols-3">
+        {items.map((x, i) => (
+          <article key={x.id} className="group bg-ink">
+            <Img src={x.image} alt={x.title} className="aspect-[4/3] w-full transition duration-700 group-hover:scale-[1.03]" />
+            <div className="p-6">
+              <span className="text-xs text-gold">0{i + 1}</span>
+              <h3 className="mt-1 text-2xl text-white">{x.title}</h3>
+              {x.description && <p className="mt-2 text-neutral-400">{x.description}</p>}
+              {x.details && <p className="mt-3 text-sm text-neutral-500">{x.details}</p>}
+            </div>
+          </article>
+        ))}
+      </div>
+    </Section>
+  )
+}
