@@ -13,17 +13,17 @@ export const mockEvent = {
   terms_text: 'PLACEHOLDER - terms to be supplied by the organiser.',
   tax_percent: '0', convenience_fee_percent: '0',
   images: [], experiences: [],
-  programme: ['DJ live', 'Unlimited food', 'Fire camp', 'Cracker show', 'Unlimited welcome drinks and starter snacks']
+  programme: ['DJ live', 'Unlimited food', 'Fire camp', 'Cracker show', 'Soft drinks and snacks']
     .map((t, i) => ({ id: i, title: t, description: '', start_time: null, end_time: null, image: null })),
-  inclusions: ['DJ live', 'Unlimited food', 'Fire camp', 'Cracker show', 'Unlimited welcome drinks and starter snacks']
+  inclusions: ['DJ live', 'Unlimited food', 'Fire camp', 'Cracker show', 'Soft drinks and snacks']
     .map((t, i) => ({ id: i, kind: 'standard', text: t })),
-  rules: ['Entry requirements', 'Age & ID', 'Cancellation & refunds', 'Venue rules', 'Safety']
+  rules: ['Entry requirements', 'Age & ID', 'Venue rules', 'Safety']
     .map((t, i) => ({ id: i, title: t, body: 'PLACEHOLDER - to be confirmed by the organiser.' })),
   faqs: ['How do I get my ticket?', 'Which payments are accepted?', 'Is there an age limit?']
     .map((q, i) => ({ id: i, question: q, answer: 'PLACEHOLDER - to be confirmed by the organiser.' })),
   ticket_types: [{
     id: 1, name: 'General Admission', description: '', price: '699.00', available: 100, on_sale: true,
     min_per_booking: 1, max_per_booking: 10,
-    benefits: ['DJ live', 'Unlimited food', 'Fire camp', 'Cracker show', 'Unlimited welcome drinks and starter snacks'],
+    benefits: ['DJ live', 'Unlimited food', 'Fire camp', 'Cracker show', 'Soft drinks and snacks'],
   }],
 }

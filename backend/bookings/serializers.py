@@ -60,7 +60,7 @@ class BookingSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Booking
-        fields = ["reference", "event", "ticket_type", "quantity", "customer_name", "customer_email",
+        fields = ["reference", "channel", "payment_method", "event", "ticket_type", "quantity", "customer_name", "customer_email",
                   "subtotal", "tax", "fee", "total", "status", "expires_at", "paid_at", "qr_url", "admitted", "serials",
                   "tickets"]
 

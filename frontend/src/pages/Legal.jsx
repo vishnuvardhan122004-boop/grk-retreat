@@ -6,7 +6,7 @@ import { Placeholder } from '../components/Section'
 import { useEvent } from '../hooks/useEvent'
 import { isPlaceholder } from '../lib'
 
-const kinds = { terms: ['Terms & conditions', 'terms_text'], privacy: ['Privacy policy', 'privacy_text'], refund: ['Refund policy', 'refund_policy_text'] }
+const kinds = { terms: ['Terms & conditions', 'terms_text'], privacy: ['Privacy policy', 'privacy_text'] }
 
 export default function Legal({ notFound }) {
   const { kind } = useParams()

@@ -24,7 +24,7 @@ EVENT_FIELDS = [
     "name", "tagline", "description", "about_text", "start_at", "end_at", "venue_name", "venue_address",
     "map_embed_url", "parking_info", "directions", "contact_phone", "contact_email", "instagram_url",
     "facebook_url", "organizer_name", "hero_video_url", "min_age", "terms_text", "privacy_text",
-    "refund_policy_text", "tax_percent", "convenience_fee_percent", "max_tickets_per_person", "is_published",
+    "tax_percent", "convenience_fee_percent", "max_tickets_per_person", "is_published",
 ]
 
 
@@ -98,12 +98,15 @@ class ProgrammeAdminSerializer(ImageSerializerMixin):
 class TicketAdminSerializer(serializers.ModelSerializer):
     sold = serializers.SerializerMethodField()
     available = serializers.SerializerMethodField()
+    offline_sold = serializers.SerializerMethodField()
+    offline_available = serializers.SerializerMethodField()
 
     class Meta:
         model = TicketType
         fields = ["id", "name", "description", "benefits", "price", "total_inventory", "sold", "available",
+                  "offline_inventory", "offline_sold", "offline_available",
                   "min_per_booking", "max_per_booking", "sale_starts_at", "sale_ends_at", "is_active", "order"]
-        read_only_fields = ["id", "sold", "available"]
+        read_only_fields = ["id", "sold", "available", "offline_sold", "offline_available"]
 
     def get_sold(self, obj):
         return obj.sold_or_held()
@@ -111,11 +114,21 @@ class TicketAdminSerializer(serializers.ModelSerializer):
     def get_available(self, obj):
         return obj.available()
 
+    def get_offline_sold(self, obj):
+        return obj.sold_or_held(channel="offline")
+
+    def get_offline_available(self, obj):
+        return obj.offline_available()
+
     def validate(self, attrs):
         inv = attrs.get("total_inventory")
         if inv is not None and self.instance and inv < self.instance.sold_or_held():
             raise serializers.ValidationError(
                 {"total_inventory": f"{self.instance.sold_or_held()} already sold or held; cannot go lower."})
+        off = attrs.get("offline_inventory")
+        if off is not None and self.instance and off < self.instance.sold_or_held(channel="offline"):
+            raise serializers.ValidationError(
+                {"offline_inventory": f"{self.instance.sold_or_held(channel='offline')} already sold at the counter."})
         lo = attrs.get("min_per_booking", getattr(self.instance, "min_per_booking", 1))
         hi = attrs.get("max_per_booking", getattr(self.instance, "max_per_booking", 10))
         if lo > hi:

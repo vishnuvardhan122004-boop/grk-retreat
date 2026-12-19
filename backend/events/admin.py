@@ -66,7 +66,7 @@ class EventAdmin(admin.ModelAdmin):
         ("Contact & social", {"fields": ("organizer_name", "contact_phone", "contact_email", "max_tickets_per_person",
                                          "instagram_url", "facebook_url")}),
         ("Pricing rules", {"fields": ("tax_percent", "convenience_fee_percent")}),
-        ("Legal text", {"fields": ("terms_text", "privacy_text", "refund_policy_text")}),
+        ("Legal text", {"fields": ("terms_text", "privacy_text")}),
     )
 
 

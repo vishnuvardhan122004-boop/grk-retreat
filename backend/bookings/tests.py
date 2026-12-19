@@ -139,7 +139,7 @@ class InventoryTests(Base):
         self.pay(self.book(3))
         self.assertEqual(self.tt.available(), 2)
 
-    def test_late_payment_when_sold_out_flags_refund_not_tickets(self):
+    def test_late_payment_still_issues_tickets(self):
         r = self.book(4)
         d = r.json()
         Booking.objects.update(expires_at=timezone.now() - timedelta(minutes=1))
@@ -149,9 +149,8 @@ class InventoryTests(Base):
             "access_token": d["access_token"], "razorpay_order_id": d["razorpay"]["order_id"],
             "razorpay_payment_id": "pay_late", "razorpay_signature": sig(d["razorpay"]["order_id"], "pay_late")},
             format="json")
-        self.assertEqual(late.json()["status"], "refund_due")
-        self.assertEqual(late.json()["tickets"], [])
-        self.assertEqual(Ticket.objects.count(), 4)
+        self.assertEqual(late.json()["status"], "paid")  # money was taken, so the guest gets tickets
+        self.assertEqual(Ticket.objects.count(), 8)
 
 
 class PaymentTests(Base):
