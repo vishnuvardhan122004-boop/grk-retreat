@@ -103,7 +103,10 @@ def create_booking(*, ticket_type_id, quantity, name, phone, email, accept_terms
                                 email=email, accept_terms=accept_terms, idempotency_key=idempotency_key,
                                 customer=customer)
     if not created:
-        return booking, booking.payments.first()
+        existing = booking.payments.first()
+        if existing is None:
+            raise BookingError("That attempt did not start. Please try again.", "gateway_error")
+        return booking, existing
     # The Razorpay call happens OUTSIDE the transaction so no DB lock/connection is held during network I/O.
     paise = int(booking.total * 100)
     try:
@@ -129,9 +132,13 @@ def create_booking(*, ticket_type_id, quantity, name, phone, email, accept_terms
         else:
             order = gateway.create_order(paise, booking.reference)
     except Exception as exc:  # gateway failure: release the hold immediately
-        Booking.objects.filter(pk=booking.pk).update(status=Booking.Status.CANCELLED)
-        AuditLog.log("booking.gateway_error", target=booking.reference, ip=ip, error=type(exc).__name__)
-        raise BookingError("Payment gateway unavailable. Please try again.", "gateway_error") from exc
+        # Free the idempotency key too, so the guest's retry starts a fresh booking instead of the dead one.
+        Booking.objects.filter(pk=booking.pk).update(status=Booking.Status.CANCELLED, idempotency_key=None)
+        detail = str(exc)[:200] if isinstance(exc, gateway.GatewayError) else type(exc).__name__
+        AuditLog.log("booking.gateway_error", target=booking.reference, ip=ip, error=detail)
+        raise BookingError(
+            "Payment gateway unavailable. Please try again." + (f" ({detail})" if isinstance(exc, gateway.GatewayError) else ""),
+            "gateway_error") from exc
     payment = Payment.objects.create(booking=booking, razorpay_order_id=order["id"], amount_paise=paise)
     payment.payment_url = order.get("payment_url")  # not stored; only returned to the guest right now
     payment.cashfree_session = order.get("cashfree_session")

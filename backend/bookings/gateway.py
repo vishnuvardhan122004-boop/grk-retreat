@@ -6,6 +6,10 @@ import razorpay
 from django.conf import settings
 
 
+class GatewayError(Exception):
+    """A payment provider refused the request; the message is safe to show to the organiser."""
+
+
 def _client():
     return razorpay.Client(auth=(settings.RAZORPAY_KEY_ID, settings.RAZORPAY_KEY_SECRET))
 
@@ -70,7 +74,12 @@ def cashfree_create_order(order_id: str, amount_paise: int, customer_id: str, na
     body = {"order_id": order_id, "order_amount": amount_paise / 100, "order_currency": "INR",
             "customer_details": details, "order_meta": {"return_url": return_url, "notify_url": notify_url}}
     r = requests.post(f"{_cf_base()}/orders", json=body, headers=_cf_headers(), timeout=15)
-    r.raise_for_status()
+    if not r.ok:
+        try:
+            msg = r.json().get("message") or r.text[:200]
+        except ValueError:
+            msg = r.text[:200]
+        raise GatewayError(f"Cashfree {r.status_code}: {msg}")
     return r.json()
 
 
