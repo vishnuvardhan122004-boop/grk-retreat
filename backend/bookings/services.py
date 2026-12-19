@@ -107,7 +107,16 @@ def create_booking(*, ticket_type_id, quantity, name, phone, email, accept_terms
     # The Razorpay call happens OUTSIDE the transaction so no DB lock/connection is held during network I/O.
     paise = int(booking.total * 100)
     try:
-        if settings.PAYMENT_MODE == "link":
+        if settings.PAYMENT_MODE == "cashfree":
+            phone = normalize_phone(booking.customer_phone)
+            cf = gateway.cashfree_create_order(
+                f"cf_{booking.reference}", paise, f"c{booking.customer_id or booking.pk}", booking.customer_name,
+                booking.customer_email or "", phone,
+                f"{settings.FRONTEND_URL}/booking/{booking.reference}?token={booking.access_token}",
+                f"{settings.PUBLIC_API_URL}/api/v1/payments/cashfree/webhook/",
+            )
+            order = {"id": cf["order_id"], "cashfree_session": cf["payment_session_id"]}
+        elif settings.PAYMENT_MODE == "link":
             # Hosted page on Razorpay's domain; the id is stored in the order-id column (plink_...).
             phone = normalize_phone(booking.customer_phone) if getattr(booking, "customer_phone", "") else ""
             order = gateway.create_payment_link(
@@ -125,6 +134,7 @@ def create_booking(*, ticket_type_id, quantity, name, phone, email, accept_terms
         raise BookingError("Payment gateway unavailable. Please try again.", "gateway_error") from exc
     payment = Payment.objects.create(booking=booking, razorpay_order_id=order["id"], amount_paise=paise)
     payment.payment_url = order.get("payment_url")  # not stored; only returned to the guest right now
+    payment.cashfree_session = order.get("cashfree_session")
     AuditLog.log("booking.created", target=booking.reference, ip=ip, quantity=booking.quantity, total=str(booking.total))
     return booking, payment
 
@@ -134,6 +144,10 @@ def reconcile(booking: Booking) -> Booking:
     if booking.status not in (Booking.Status.PENDING, Booking.Status.EXPIRED):
         return booking
     for pay in booking.payments.all():
+        if pay.razorpay_order_id.startswith("cf_"):
+            if cashfree_confirm(booking, pay, source="reconcile"):
+                return Booking.objects.get(pk=booking.pk)
+            continue
         if pay.razorpay_order_id.startswith("plink_"):
             try:
                 link = gateway.fetch_payment_link(pay.razorpay_order_id)
@@ -159,6 +173,24 @@ def reconcile(booking: Booking) -> Booking:
                 except BookingError:
                     pass
     return Booking.objects.get(pk=booking.pk)
+
+
+def cashfree_confirm(booking: Booking, pay: Payment, *, source: str) -> bool:
+    """Ask Cashfree (server to server) whether the order is paid; never trusts the browser or webhook body."""
+    try:
+        order = gateway.cashfree_fetch_order(pay.razorpay_order_id)
+        if order.get("order_status") != "PAID" or round(float(order.get("order_amount", 0)) * 100) != pay.amount_paise:
+            return False
+        items = gateway.cashfree_order_payments(pay.razorpay_order_id)
+    except Exception:  # noqa: BLE001 - gateway down: next poll retries
+        return False
+    ok = next((i for i in items if i.get("payment_status") == "SUCCESS"), None)
+    pid = str(ok["cf_payment_id"]) if ok and ok.get("cf_payment_id") else f"cf:{pay.razorpay_order_id}"
+    try:
+        mark_paid(booking.pk, pid, pay.razorpay_order_id, source=source, signature_verified=True)
+    except BookingError:
+        return False
+    return True
 
 
 @transaction.atomic

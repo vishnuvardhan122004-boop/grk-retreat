@@ -77,6 +77,8 @@ class CreateBookingView(APIView):
             "razorpay": {"key_id": settings.RAZORPAY_KEY_ID, "order_id": payment.razorpay_order_id,
                          "amount_paise": payment.amount_paise},
             "payment_url": getattr(payment, "payment_url", None),
+            "cashfree": ({"payment_session_id": payment.cashfree_session, "mode": settings.CASHFREE_ENV}
+                         if getattr(payment, "cashfree_session", None) else None),
         }, status=201)
 
 
@@ -218,6 +220,28 @@ def razorpay_webhook(request):
                 AuditLog.log("webhook.amount_mismatch", target=payment.booking.reference)
         elif event_type == "payment.failed":
             services.mark_failed(order_id, payment_id)
+    return JsonResponse({"status": "ok"})
+
+
+@csrf_exempt
+def cashfree_webhook(request):
+    """Cashfree server-to-server. Signature checked, then the order is re-fetched from Cashfree before any ticket."""
+    from django.http import JsonResponse
+
+    if request.method != "POST":
+        return JsonResponse({"error": "method_not_allowed"}, status=405)
+    body = request.body
+    if not gateway.verify_cashfree_webhook(body, request.headers.get("x-webhook-signature", ""),
+                                           request.headers.get("x-webhook-timestamp", "")):
+        AuditLog.log("webhook.bad_signature", ip=client_ip(request))
+        return JsonResponse({"error": "bad_signature"}, status=400)
+    try:
+        order_id = json.loads(body).get("data", {}).get("order", {}).get("order_id")
+    except ValueError:
+        return JsonResponse({"error": "bad_json"}, status=400)
+    payment = Payment.objects.filter(razorpay_order_id=order_id).select_related("booking").first() if order_id else None
+    if payment:
+        services.cashfree_confirm(payment.booking, payment, source="webhook")
     return JsonResponse({"status": "ok"})
 
 
