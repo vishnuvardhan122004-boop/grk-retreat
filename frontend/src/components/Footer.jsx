@@ -6,7 +6,7 @@ export default function Footer({ event }) {
     <footer className="border-t border-white/10 bg-coal pb-28 pt-12 lg:pb-12">
       <div className="mx-auto grid max-w-6xl gap-8 px-5 md:grid-cols-3">
         <div>
-          <img src={LOGO_FULL} alt="GRK Retreat" width="196" height="133" className="h-28 w-auto" />
+          <img src={LOGO_FULL} alt="GRK Retreat" width="198" height="112" className="h-28 w-auto" />
           <p className="mt-2 text-sm text-neutral-500">{event.organizer_name}</p>
         </div>
         <div className="text-sm text-neutral-400">
