@@ -788,3 +788,19 @@ class CashfreeTests(Base):
     def test_webhook_bad_signature(self):
         d = self.book().json()
         self.assertEqual(self._hook(d["razorpay"]["order_id"], secret="x").status_code, 400)
+
+
+@override_settings(PAYMENT_MODE="cashfree", FRONTEND_URL="https://grk.example")
+class CashfreeFailureTests(Base):
+    def test_gateway_error_is_shown_and_retry_works(self):
+        from bookings.gateway import GatewayError
+        c = self.guest()
+        with mock.patch("bookings.gateway.cashfree_create_order", side_effect=GatewayError("Cashfree 401: authentication Failed")):
+            r = c.post("/api/v1/bookings/", {"ticket_type": self.tt.id, "quantity": 1, "accept_terms": True},
+                       format="json", HTTP_IDEMPOTENCY_KEY="k1")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("authentication Failed", r.json()["error"]["message"] if "error" in r.json() else str(r.json()))
+        with mock.patch("bookings.gateway.cashfree_create_order", return_value={"order_id": "cf_x", "payment_session_id": "s"}):
+            r = c.post("/api/v1/bookings/", {"ticket_type": self.tt.id, "quantity": 1, "accept_terms": True},
+                       format="json", HTTP_IDEMPOTENCY_KEY="k1")
+        self.assertEqual(r.status_code, 201)
