@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import Navbar from '../components/Navbar'
 import Hero from '../components/Hero'
+import Ribbon from '../components/Ribbon'
 import About from '../components/About'
 import Experiences from '../components/Experiences'
 import Programme from '../components/Programme'
@@ -27,6 +28,7 @@ export default function Home() {
         <main>
           {preview && <div className="fixed left-0 top-16 z-40 w-full bg-gold px-3 py-1 text-center text-xs font-semibold text-ink">PREVIEW – mock data (backend not running)</div>}
           <Hero event={event} />
+          <Ribbon />
           <About event={event} />
           <Experiences event={event} />
           <Programme event={event} />
