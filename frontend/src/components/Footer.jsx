@@ -7,11 +7,11 @@ export default function Footer({ event }) {
       <div className="mx-auto grid max-w-6xl gap-8 px-5 md:grid-cols-3">
         <div>
           <img src={LOGO_FULL} alt="GRK Retreat" width="196" height="133" className="h-28 w-auto" />
-          <p className="mt-2 text-sm text-neutral-500">{event.organizer_name || 'Organiser details to be added'}</p>
+          <p className="mt-2 text-sm text-neutral-500">{event.organizer_name}</p>
         </div>
         <div className="text-sm text-neutral-400">
-          <p>{event.contact_phone || 'Phone: to be added'}</p>
-          <p>{event.contact_email || 'Email: to be added'}</p>
+          {event.contact_phone && <p><a className="hover:text-gold" href={`tel:${event.contact_phone.replace(/[^+\d]/g, '')}`}>{event.contact_phone}</a></p>}
+          {event.contact_email && <p><a className="hover:text-gold" href={`mailto:${event.contact_email}`}>{event.contact_email}</a></p>}
           <div className="mt-3 flex gap-4">
             {event.instagram_url && <a href={event.instagram_url} className="hover:text-gold">Instagram</a>}
             {event.facebook_url && <a href={event.facebook_url} className="hover:text-gold">Facebook</a>}

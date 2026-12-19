@@ -16,6 +16,11 @@ function ScrollTop() {
     if (hash) document.getElementById(hash.slice(1))?.scrollIntoView()
     else window.scrollTo(0, 0)
   }, [pathname, hash])
+  useEffect(() => {
+    const priv = /^\/(console|staff|counter|booking|my-tickets)/.test(pathname)
+    const m = document.querySelector('meta[name="robots"]')
+    if (m) m.content = priv ? 'noindex,nofollow' : 'index,follow'
+  }, [pathname])
   return null
 }
 
