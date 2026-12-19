@@ -1,6 +1,7 @@
 // Built-in imagery used whenever the admin has not uploaded their own (admin uploads always win).
 const I = (n) => `/img/${n}`
-export const LOGO = I('logo-mark.svg')
+export const LOGO = I('logo-mark.png')
+export const LOGO_FULL = I('logo-full.png')
 
 export const FALLBACK_HERO = [
   { id: 'fh1', url: I('hero-night.jpg'), alt_text: 'GRK Retreat lawn and stage at dusk', placement: 'hero' },
