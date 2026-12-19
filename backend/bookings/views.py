@@ -21,7 +21,7 @@ from . import gateway, services
 from .auth import token_expired, is_counter, IsSeller
 from accounts.auth import CustomerAuthentication
 from .models import AuditLog, Booking, Payment, Ticket, WebhookEvent
-from .serializers import BookingSerializer, CreateBookingSerializer, VerifyPaymentSerializer
+from .serializers import BookingSerializer, CreateBookingSerializer, SubmitUTRSerializer, VerifyPaymentSerializer
 
 
 def client_ip(request):
@@ -68,6 +68,15 @@ class CreateBookingView(APIView):
             )
         except services.BookingError as e:
             return err(e.message, e.code, 409 if e.code == "sold_out" else 400)
+        if payment is None:  # UPI mode: no gateway order; guest pays to the organiser's UPI ID
+            ev = booking.event
+            return Response({
+                "reference": booking.reference, "access_token": booking.access_token, "amount": str(booking.total),
+                "currency": "INR", "expires_at": booking.expires_at,
+                "upi": {"upi_id": ev.upi_id, "payee": ev.upi_payee_name or ev.name, "link": services.upi_link(booking),
+                        "qr_url": request.build_absolute_uri(
+                            f"/api/v1/bookings/{booking.reference}/upi-qr.png?token={booking.access_token}")},
+            }, status=201)
         return Response({
             "reference": booking.reference,
             "access_token": booking.access_token,
@@ -110,6 +119,42 @@ class VerifyPaymentView(APIView):
         except services.BookingError as e:
             return err(e.message, e.code)
         return Response(BookingSerializer(booking, context={"request": request}).data)
+
+
+class SubmitUTRView(APIView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "lookup"
+
+    def post(self, request, reference):
+        s = SubmitUTRSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        booking = get_booking_or_404(reference, s.validated_data["access_token"])
+        if booking is None:
+            return err("Booking not found.", "not_found", 404)
+        try:
+            booking = services.submit_utr(booking, s.validated_data["utr"], ip=client_ip(request))
+        except services.BookingError as e:
+            return err(e.message, e.code)
+        return Response(BookingSerializer(booking, context={"request": request}).data)
+
+
+class UPIQRView(APIView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "lookup"
+
+    def get(self, request, reference):
+        booking = get_booking_or_404(reference, request.query_params.get("token"))
+        if booking is None or booking.status != Booking.Status.PENDING or not booking.event.upi_id:
+            return err("Not found.", "not_found", 404)
+        import io
+
+        import qrcode
+
+        buf = io.BytesIO()
+        qrcode.make(services.upi_link(booking)).save(buf, format="PNG")
+        resp = HttpResponse(buf.getvalue(), content_type="image/png")
+        resp["Cache-Control"] = "private, no-store"
+        return resp
 
 
 class BookingDetailView(APIView):
@@ -399,7 +444,7 @@ class AdminBookingsView(APIView):
                 "reference": b.reference, "status": b.status, "channel": b.channel, "payment_method": b.payment_method,
                 "name": b.customer_name, "phone": b.customer_phone,
                 "email": b.customer_email, "ticket_type": b.ticket_type.name, "quantity": b.quantity,
-                "total": str(b.total), "created_at": b.created_at, "paid_at": b.paid_at,
+                "total": str(b.total), "created_at": b.created_at, "paid_at": b.paid_at, "utr": b.upi_utr,
                 "serials": services.serial_range(guests), "guests": len(guests), "admitted": sum(1 for t in guests if t.status == Ticket.Status.CHECKED_IN),
             })
         return Response({"count": total, "page": page, "page_size": size, "results": rows})

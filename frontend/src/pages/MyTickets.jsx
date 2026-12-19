@@ -10,7 +10,7 @@ const link = (b) => `/booking/${b.reference}?token=${encodeURIComponent(b.token 
 function Card({ b }) {
   return (
     <Link to={link(b)} className="block border border-white/15 p-5 transition hover:border-gold">
-      <p className="font-display text-3xl text-gold">{b.serials || b.reference}</p>
+      <p className="font-display text-3xl text-gold">{b.awaiting ? 'Awaiting confirmation' : b.serials || b.reference}</p>
       <p className="mt-1 text-neutral-300">{b.event || 'GRK Retreat'}{b.quantity ? ` · ${b.quantity} ${b.quantity > 1 ? 'guests' : 'guest'}` : ''}</p>
       <p className="mt-1 font-mono text-xs text-neutral-500">{b.reference}</p>
     </Link>

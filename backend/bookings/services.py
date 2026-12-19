@@ -102,6 +102,12 @@ def create_booking(*, ticket_type_id, quantity, name, phone, email, accept_terms
     booking, created = _reserve(ticket_type_id=ticket_type_id, quantity=quantity, name=name, phone=phone,
                                 email=email, accept_terms=accept_terms, idempotency_key=idempotency_key,
                                 customer=customer)
+    if settings.PAYMENT_MODE == "upi":
+        if created:
+            Booking.objects.filter(pk=booking.pk).update(payment_method=Booking.Method.UPI)
+            AuditLog.log("booking.created", target=booking.reference, ip=ip, quantity=booking.quantity,
+                         total=str(booking.total), mode="upi")
+        return booking, None
     if not created:
         existing = booking.payments.first()
         if existing is None:
@@ -438,3 +444,32 @@ def counter_sale(*, seller, ticket_type_id, quantity, name, phone, method, ip=No
         AuditLog.log("booking.counter_sale", actor=seller.username, target=booking.reference, ip=ip,
                      method=method, quantity=quantity, total=str(booking.total))
     return booking
+
+
+def submit_utr(booking: Booking, utr: str, ip=None) -> Booking:
+    """Guest says they paid by UPI and gives the 12-digit transaction id. Seats stay held until an admin confirms."""
+    utr = "".join(utr.split())
+    if not (utr.isdigit() and len(utr) == 12):
+        raise BookingError("Enter the 12-digit UPI transaction ID (UTR) from your payment app.", "invalid_utr")
+    with transaction.atomic():
+        b = Booking.objects.select_for_update().get(pk=booking.pk)
+        if b.status == Booking.Status.PAID:
+            raise BookingError("This booking is already confirmed.", "already_paid")
+        if b.status != Booking.Status.PENDING:
+            raise BookingError("This booking has expired. Please book again.", "expired")
+        if Booking.objects.filter(upi_utr=utr).exclude(pk=b.pk).exists():
+            raise BookingError("This transaction ID was already used for another booking.", "utr_used")
+        now = timezone.now()
+        b.upi_utr, b.upi_submitted_at = utr, now
+        b.expires_at = now + timedelta(hours=settings.UPI_HOLD_HOURS)
+        b.save(update_fields=["upi_utr", "upi_submitted_at", "expires_at"])
+        AuditLog.log("payment.utr_submitted", target=b.reference, ip=ip, utr=utr, total=str(b.total))
+    return b
+
+
+def upi_link(booking: Booking) -> str:
+    from urllib.parse import quote
+
+    ev = booking.event
+    return (f"upi://pay?pa={quote(ev.upi_id)}&pn={quote(ev.upi_payee_name or ev.name)}"
+            f"&am={booking.total}&cu=INR&tn={quote(booking.reference)}")

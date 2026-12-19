@@ -66,6 +66,8 @@ export const api = {
       .catch((e) => { if (e.status === 401) guestSession.clear(); throw e }),
   verifyPayment: (reference, payload) =>
     request(`/bookings/${reference}/verify-payment/`, { method: 'POST', body: payload }),
+  submitUtr: (reference, payload) =>
+    request(`/bookings/${reference}/submit-utr/`, { method: 'POST', body: payload }),
   findBookings: (email, phone) => request('/bookings/find/', { method: 'POST', body: { email, phone } }),
   getBooking: (reference, token) => request(`/bookings/${reference}/?token=${encodeURIComponent(token)}`),
 }

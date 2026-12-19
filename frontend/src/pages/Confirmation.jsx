@@ -17,8 +17,8 @@ export default function Confirmation() {
   useEffect(() => { load() }, [load])
   // Webhook may confirm slightly after the redirect: poll while pending.
   useEffect(() => {
-    if (b?.status !== 'pending' || Date.now() - new Date(b.expires_at) > 10 * 60 * 1000) return
-    const t = setInterval(load, 4000)
+    if (b?.status !== 'pending' || (!b.awaiting_confirmation && Date.now() - new Date(b.expires_at) > 10 * 60 * 1000)) return
+    const t = setInterval(load, b.awaiting_confirmation ? 15000 : 4000)
     return () => clearInterval(t)
   }, [b?.status, load])
 
@@ -39,15 +39,15 @@ export default function Confirmation() {
             ) : (
               <div className="text-center">
                 <Clock className="mx-auto text-gold" size={56} />
-                <h1 className="mt-4 text-3xl text-white">{b.status === 'pending' && new Date(b.expires_at) < new Date() ? 'We have not received your payment' : b.status === 'pending' ? 'Confirming your payment…' : 'Booking not confirmed'}</h1>
+                <h1 className="mt-4 text-3xl text-white">{b.awaiting_confirmation ? 'Payment received, awaiting confirmation' : b.status === 'pending' && new Date(b.expires_at) < new Date() ? 'We have not received your payment' : b.status === 'pending' ? 'Confirming your payment…' : 'Booking not confirmed'}</h1>
                 <p className="mt-2 text-neutral-400">
-                  {b.status === 'pending' && new Date(b.expires_at) < new Date() ? 'If money was deducted, please contact the organiser with booking ' + b.reference + '. You can book again from the event page.' : b.status === 'pending' ? 'Waiting for the bank. This page updates automatically.' : `Status: ${b.status}.`}
+                  {b.awaiting_confirmation ? `Transaction ID ${b.upi_utr}. The organiser checks the payment in their bank and confirms your booking, usually within a few hours. Your seats are held and this page updates by itself. Booking ${b.reference}.` : b.status === 'pending' && new Date(b.expires_at) < new Date() ? 'If money was deducted, please contact the organiser with booking ' + b.reference + '. You can book again from the event page.' : b.status === 'pending' ? 'Waiting for the bank. This page updates automatically.' : `Status: ${b.status}.`}
                 </p>
               </div>
             )}
             <div className="mt-8 border border-white/15 p-6 text-neutral-300">
               <p>{b.quantity} × {b.ticket_type} · {b.event}</p>
-              <p className="mt-1">Total paid: <span className="text-gold">{inr(b.total)}</span></p>
+              <p className="mt-1">Total: <span className="text-gold">{inr(b.total)}</span></p>
             </div>
             {b.status === 'paid' && (
               <div className="mt-6 flex flex-col items-center gap-3 border border-gold/40 bg-coal p-6">
