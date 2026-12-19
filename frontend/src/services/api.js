@@ -32,14 +32,42 @@ async function request(path, { method = 'GET', body, headers = {}, raw = false, 
   return data
 }
 
+// ---- Guest account (Google sign-in + SMS-verified phone) ----
+const CUST = 'grk_customer'
+export const customerSession = {
+  get: () => { try { return JSON.parse(localStorage.getItem(CUST)) } catch { return null } },
+  set: (v) => { localStorage.setItem(CUST, JSON.stringify(v)); window.dispatchEvent(new Event('grk-customer')) },
+  clear: () => { localStorage.removeItem(CUST); window.dispatchEvent(new Event('grk-customer')) },
+}
+const customerAuth = () => (customerSession.get()?.session ? { Authorization: `Bearer ${customerSession.get().session}` } : {})
+const asCustomer = async (fn) => {
+  try { return await fn() } catch (e) { if (e.status === 401) customerSession.clear(); throw e }
+}
+
+export const accountApi = {
+  config: () => request('/auth/config/'),
+  google: async (credential) => {
+    const r = await request('/auth/google/', { method: 'POST', body: { credential } })
+    customerSession.set(r)
+    return r
+  },
+  me: () => asCustomer(() => request('/auth/me/', { headers: customerAuth() })),
+  sendCode: (phone) => asCustomer(() => request('/auth/phone/send/', { method: 'POST', body: { phone }, headers: customerAuth() })),
+  verifyCode: async (phone, code) => {
+    const customer = await asCustomer(() => request('/auth/phone/verify/', { method: 'POST', body: { phone, code }, headers: customerAuth() }))
+    customerSession.set({ ...customerSession.get(), customer })
+    return customer
+  },
+  bookings: () => asCustomer(() => request('/me/bookings/', { headers: customerAuth() })),
+}
+
 export const api = {
   getEvent: () => request('/event/'),
   // The server calculates the real payable amount; anything shown client-side is only a preview.
   createBooking: (payload, idempotencyKey) =>
-    request('/bookings/', { method: 'POST', body: payload, headers: { 'Idempotency-Key': idempotencyKey } }),
+    request('/bookings/', { method: 'POST', body: payload, headers: { 'Idempotency-Key': idempotencyKey, ...customerAuth() } }),
   verifyPayment: (reference, payload) =>
     request(`/bookings/${reference}/verify-payment/`, { method: 'POST', body: payload }),
-  findBookings: (email, phone) => request('/bookings/find/', { method: 'POST', body: { email, phone } }),
   getBooking: (reference, token) => request(`/bookings/${reference}/?token=${encodeURIComponent(token)}`),
 }
 

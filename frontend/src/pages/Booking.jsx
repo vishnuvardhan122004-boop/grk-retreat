@@ -4,6 +4,8 @@ import { ArrowLeft, Minus, Plus } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import { ErrorState, Loading } from '../components/Status'
 import { useEvent } from '../hooks/useEvent'
+import { useCustomer } from '../hooks/useCustomer'
+import AccountStep from '../components/AccountStep'
 import { api, myBookings } from '../services/api'
 import { openCheckout } from '../services/razorpay'
 import { inr } from '../lib'
@@ -14,6 +16,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export default function Booking() {
   const { event, loading, error, reload, preview } = useEvent()
+  const acct = useCustomer()
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const [step, setStep] = useState(0)
@@ -37,7 +40,8 @@ export default function Booking() {
     return { sub, tax, fee, total: sub + tax + fee }
   }, [ticket, qty, event])
 
-  if (loading) return (<><Navbar /><Loading /></>)
+  if (loading || !acct.config) return (<><Navbar /><Loading /></>)
+  const loginMode = acct.config.login_required
   if (error) return (<><Navbar /><ErrorState message={error} onRetry={reload} /></>)
 
   const maxQty = ticket ? Math.min(ticket.max_per_booking, ticket.available) : 1
@@ -46,7 +50,7 @@ export default function Booking() {
     phone: !PHONE.test(form.phone.replace(/[\s-]/g, '')) && 'Enter a valid mobile number',
     email: !EMAIL.test(form.email) && 'Enter a valid email address',
   }
-  const detailsOk = !errs.name && !errs.phone && !errs.email
+  const detailsOk = loginMode ? !!acct.customer?.phone_verified : !errs.name && !errs.phone && !errs.email
 
   const next = () => {
     if (step === 2 && !detailsOk) return setTouched(true)
@@ -67,14 +71,16 @@ export default function Booking() {
         idemRef = fresh
       }
       if (!b) {
-        b = await api.createBooking({ ticket_type: ticket.id, quantity: qty, accept_terms: accepted, ...form, phone: form.phone.replace(/[\s-]/g, '') }, idemRef)
+        const body = loginMode ? { ticket_type: ticket.id, quantity: qty, accept_terms: accepted, name: form.name || acct.customer.name }
+          : { ticket_type: ticket.id, quantity: qty, accept_terms: accepted, ...form, phone: form.phone.replace(/[\s-]/g, '') }
+        b = await api.createBooking(body, idemRef)
         setBooking(b)
         myBookings.add(b.reference, b.access_token)
       }
       const r = await openCheckout({
         keyId: b.razorpay.key_id, orderId: b.razorpay.order_id, amountPaise: b.razorpay.amount_paise,
         name: event.name, description: `${qty} × ${ticket.name}`,
-        prefill: { name: form.name, email: form.email, contact: form.phone },
+        prefill: loginMode ? { name: acct.customer.name, email: acct.customer.email, contact: acct.customer.phone } : { name: form.name, email: form.email, contact: form.phone },
       })
       // Only the backend can confirm payment. We send the proof and wait for its verdict.
       try {
@@ -132,7 +138,11 @@ export default function Booking() {
             </div>
           )}
 
-          {step === 2 && (
+          {step === 2 && loginMode && (
+            <AccountStep clientId={acct.config.google_client_id} customer={acct.customer} onSignOut={acct.signOut} />
+          )}
+
+          {step === 2 && !loginMode && (
             <form className="space-y-5" noValidate onSubmit={(e) => { e.preventDefault(); next() }}>
               {[['name', 'Full name', 'text', 'name'], ['phone', 'Mobile number', 'tel', 'tel'], ['email', 'Email address', 'email', 'email']].map(([k, label, type, ac]) => (
                 <div key={k}>
@@ -171,7 +181,7 @@ export default function Booking() {
 
           {step === 5 && est && (
             <div className="space-y-4">
-              <p className="text-neutral-300">{qty} × {ticket.name} for {form.name}. Total <strong className="text-gold">{inr(est.total)}</strong>.</p>
+              <p className="text-neutral-300">{qty} × {ticket.name} for {loginMode ? acct.customer?.name || acct.customer?.email : form.name}. Total <strong className="text-gold">{inr(est.total)}</strong>.</p>
               <button className="btn btn-gold w-full" disabled={busy} onClick={pay}>{busy ? 'Please wait…' : booking ? 'Retry payment' : 'Pay securely with Razorpay'}</button>
               <p className="text-xs text-neutral-500">Your ticket is issued only after our server verifies the payment.</p>
             </div>
@@ -181,7 +191,7 @@ export default function Booking() {
 
         <div className="mt-10 flex items-center justify-between">
           {step > 0 && step < 5 || (step === 5 && !booking) ? <button className="flex items-center gap-2 text-neutral-400 hover:text-white" onClick={() => setStep(step - 1)}><ArrowLeft size={18} />Back</button> : <span />}
-          {step < 5 && <button className="btn btn-gold" disabled={(step === 0 && !ticket) || (step === 4 && !accepted)} onClick={next}>Continue</button>}
+          {step < 5 && <button className="btn btn-gold" disabled={(step === 0 && !ticket) || (step === 2 && loginMode && !detailsOk) || (step === 4 && !accepted)} onClick={next}>Continue</button>}
         </div>
       </main>
     </>
