@@ -71,6 +71,7 @@ const EVENT_FIELDS = [
   { key: 'facebook_url', label: 'Facebook link' },
   { key: 'organizer_name', label: 'Organizer name', wide: true },
   { key: 'tax_percent', type: 'number', step: '0.01', label: 'GST / tax % added at checkout', hint: '0 = ticket price already includes tax.' },
+  { key: 'max_tickets_per_person', type: 'number', label: 'Max tickets per mobile / email', hint: 'Total one person can hold across all bookings. 0 = no limit.' },
   { key: 'convenience_fee_percent', type: 'number', step: '0.01', label: 'Convenience fee %' },
   { key: 'terms_text', type: 'textarea', rows: 6, label: 'Terms & conditions', wide: true },
   { key: 'refund_policy_text', type: 'textarea', rows: 4, label: 'Refund policy', wide: true },

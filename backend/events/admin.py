@@ -63,7 +63,7 @@ class EventAdmin(admin.ModelAdmin):
         ("When & where", {"fields": ("start_at", "end_at", "venue_name", "venue_address", "map_embed_url",
                                      "parking_info", "directions", "min_age")}),
         ("Content", {"fields": ("description", "about_text", "hero_video_url")}),
-        ("Contact & social", {"fields": ("organizer_name", "contact_phone", "contact_email",
+        ("Contact & social", {"fields": ("organizer_name", "contact_phone", "contact_email", "max_tickets_per_person",
                                          "instagram_url", "facebook_url")}),
         ("Pricing rules", {"fields": ("tax_percent", "convenience_fee_percent")}),
         ("Legal text", {"fields": ("terms_text", "privacy_text", "refund_policy_text")}),

@@ -24,7 +24,7 @@ EVENT_FIELDS = [
     "name", "tagline", "description", "about_text", "start_at", "end_at", "venue_name", "venue_address",
     "map_embed_url", "parking_info", "directions", "contact_phone", "contact_email", "instagram_url",
     "facebook_url", "organizer_name", "hero_video_url", "min_age", "terms_text", "privacy_text",
-    "refund_policy_text", "tax_percent", "convenience_fee_percent", "is_published",
+    "refund_policy_text", "tax_percent", "convenience_fee_percent", "max_tickets_per_person", "is_published",
 ]
 
 

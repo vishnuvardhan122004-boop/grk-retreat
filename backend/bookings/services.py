@@ -6,7 +6,7 @@ import qrcode
 from django.conf import settings
 from django.core import signing
 from django.db import transaction
-from django.db.models import Max
+from django.db.models import Max, Sum
 from django.db.models import Q as models_Q
 from django.utils import timezone
 
@@ -74,6 +74,16 @@ def _reserve(*, ticket_type_id, quantity, name, phone, email, accept_terms, idem
         if open_holds >= MAX_OPEN_HOLDS:
             raise BookingError("You already have unpaid bookings in progress. Please complete or wait for them to expire.",
                                "too_many_holds")
+        cap = tt.event.max_tickets_per_person
+        if cap:
+            held = Booking.objects.filter(event=tt.event).filter(
+                models_Q(status=Booking.Status.PAID) | models_Q(status=Booking.Status.PENDING, expires_at__gt=now)
+            ).filter(models_Q(customer_phone=phone) | models_Q(customer_email__iexact=email)
+                     ).aggregate(n=Sum("quantity"))["n"] or 0
+            if held + quantity > cap:
+                left = max(cap - held, 0)
+                raise BookingError(
+                    f"Limit is {cap} tickets per mobile number / email. You can book {left} more.", "person_limit")
         if tt.available(now) < quantity:
             raise BookingError("Not enough tickets available.", "sold_out")
         price = compute_price(tt, quantity)

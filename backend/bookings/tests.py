@@ -82,6 +82,22 @@ class BookingTests(Base):
             self.assertEqual(self.book(**kw).status_code, 400, kw)
         self.assertEqual(self.book(name="Mary-Ann O'Neil Jr.", phone="+91 98765-43210").status_code, 201)
 
+    def test_per_person_ticket_limit(self):
+        ev = self.tt.event
+        ev.max_tickets_per_person = 4
+        ev.save()
+        self.assertEqual(self.book(3).status_code, 201)
+        r = self.book(2, email="other@example.com")  # same phone, different email
+        self.assertEqual((r.status_code, r.json()["error"]["code"]), (400, "person_limit"))
+        self.assertEqual(self.book(1).status_code, 201)
+        fresh = {"phone": "9111111111", "email": "b@example.com"}
+        ev.max_tickets_per_person = 1
+        ev.save()
+        self.assertEqual(self.book(2, **fresh).status_code, 400)
+        ev.max_tickets_per_person = 0  # unlimited
+        ev.save()
+        self.assertEqual(self.book(2, **fresh).status_code, 201)
+
     def test_invalid_phone(self):
         self.assertEqual(self.book(phone="abc").status_code, 400)
 
