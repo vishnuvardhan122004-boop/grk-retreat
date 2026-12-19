@@ -182,6 +182,7 @@ export default function Booking() {
           {step === 4 && (
             <div>
               <div className="max-h-56 overflow-y-auto border border-white/15 p-4 text-sm text-neutral-400">
+                <p className="mb-3 font-semibold text-white">All tickets are non-refundable.</p>
                 <p className="whitespace-pre-line">{event.terms_text || 'Terms to be supplied by the organiser.'}</p>
                 <p className="mt-3"><Link className="text-gold underline" to="/legal/terms" target="_blank">Full terms</Link></p>
               </div>
