@@ -14,6 +14,7 @@ from rest_framework.test import APIClient
 from bookings import services
 from bookings.models import Booking, Payment, Ticket, WebhookEvent
 from events.models import Event, TicketType
+from bookings.serials import make_label as L
 
 KEY_SECRET = "test_key_secret"
 HOOK_SECRET = "test_hook_secret"
@@ -242,8 +243,8 @@ class QRAndAuthTests(Base):
 
     def test_one_qr_per_booking_with_serials(self):
         self.assertEqual(len(self.resp["tickets"]), 3)
-        self.assertEqual([t["serial"] for t in self.resp["tickets"]], ["A1", "A2", "A3"])
-        self.assertEqual(self.resp["serials"], "A1-A3")
+        self.assertEqual([t["serial"] for t in self.resp["tickets"]], [L(1), L(2), L(3)])
+        self.assertEqual(self.resp["serials"], f"{L(1)}-{L(3)}")
         url = self.resp["qr_url"]
         self.assertEqual(self.client.get(url.split("testserver")[1].split("?")[0]).status_code, 404)  # no token
         r = self.client.get(url.split("testserver")[1])
@@ -357,13 +358,31 @@ class PublicEventTests(Base):
         self.assertEqual(self.client.get("/api/v1/event/").status_code, 404)
 
 
+class SerialFormatTests(TestCase):
+    def test_label_shape_and_roundtrip(self):
+        from .serials import make_label, parse_label
+        lab = make_label(12)
+        self.assertRegex(lab, r"^A\d{6}$")
+        self.assertEqual((lab[1:3], lab[5:]), ("00", "12"))
+        self.assertEqual(parse_label(lab), 12)
+        self.assertEqual(parse_label(make_label(123456)), 123456)
+
+    def test_fake_serials_rejected(self):
+        from .serials import make_label, parse_label
+        lab = make_label(12)
+        fake = lab[:3] + str((int(lab[3]) + 1) % 10) + lab[4:]
+        self.assertIsNone(parse_label(fake))
+        self.assertIsNone(parse_label("A12"))
+        self.assertIsNone(parse_label("junk"))
+
+
 class SerialTests(Base):
     def test_serials_are_sequential_across_bookings(self):
         a = self.pay(self.book(2)).json()
         b = self.pay(self.book(1)).json()
-        self.assertEqual(a["serials"], "A1-A2")
-        self.assertEqual(b["serials"], "A3")
-        self.assertEqual([t["serial"] for t in b["tickets"]], ["A3"])
+        self.assertEqual(a["serials"], f"{L(1)}-{L(2)}")
+        self.assertEqual(b["serials"], L(3))
+        self.assertEqual([t["serial"] for t in b["tickets"]], [L(3)])
 
     def test_unpaid_has_no_serials(self):
         self.book(1)
@@ -378,13 +397,13 @@ class SerialTests(Base):
         c = APIClient()
         tok = c.post("/api/v1/auth/token/", {"username": "boss", "password": "pw-long-enough-3"}, format="json").json()["token"]
         c.credentials(HTTP_AUTHORIZATION=f"Token {tok}")
-        r = c.get("/api/v1/admin-api/bookings/?q=A3").json()
-        self.assertEqual((r["count"], r["results"][0]["serials"]), (1, "A2-A3"))
+        r = c.get(f"/api/v1/admin-api/bookings/?q={L(3)}").json()
+        self.assertEqual((r["count"], r["results"][0]["serials"]), (1, f"{L(2)}-{L(3)}"))
         g = APIClient()
         t = g.post("/api/v1/auth/token/", {"username": "gate", "password": "pw-long-enough-1"}, format="json").json()["token"]
         g.credentials(HTTP_AUTHORIZATION=f"Token {t}")
         code = services.booking_qr_payload(Booking.objects.get(reference=b2["reference"]))
-        self.assertEqual(g.post("/api/v1/checkin/lookup/", {"code": code}, format="json").json()["serials"], "A2-A3")
+        self.assertEqual(g.post("/api/v1/checkin/lookup/", {"code": code}, format="json").json()["serials"], f"{L(2)}-{L(3)}")
 
 
 class ContentAdminTests(Base):
@@ -692,7 +711,7 @@ class AccountTests(Base):
         self.assertEqual(a.get("/api/v1/me/bookings/").json(), [])  # unpaid not listed
         self.pay(r)
         mine = a.get("/api/v1/me/bookings/").json()
-        self.assertEqual((len(mine), mine[0]["serials"], mine[0]["quantity"]), (1, "A1-A2", 2))
+        self.assertEqual((len(mine), mine[0]["serials"], mine[0]["quantity"]), (1, f"{L(1)}-{L(2)}", 2))
         # token from the list opens the normal ticket page
         d = self.client.get(f"/api/v1/bookings/{mine[0]['reference']}/?token={mine[0]['access_token']}").json()
         self.assertEqual(d["status"], "paid")
@@ -783,7 +802,7 @@ class BothOptionsTests(Base):
         self.pay(self.book(2))
         ok = self.client.post("/api/v1/bookings/find/", {"email": "A@Example.com", "phone": "+91 98765 43210"}, format="json")
         r = ok.json()
-        self.assertEqual((ok.status_code, len(r), r[0]["serials"], r[0]["quantity"]), (200, 1, "A1-A2", 2))
+        self.assertEqual((ok.status_code, len(r), r[0]["serials"], r[0]["quantity"]), (200, 1, f"{L(1)}-{L(2)}", 2))
         d = self.client.get(f"/api/v1/bookings/{r[0]['reference']}/?token={r[0]['access_token']}").json()
         self.assertEqual(d["status"], "paid")
         for bad in ({"email": "a@example.com", "phone": "9000000000"}, {"email": "other@example.com", "phone": "9876543210"},

@@ -227,7 +227,8 @@ def serial_range(tickets) -> str:
     nums = sorted(t.serial for t in tickets if t.serial)
     if not nums:
         return ""
-    return f"A{nums[0]}" if len(nums) == 1 else f"A{nums[0]}-A{nums[-1]}"
+    from .serials import make_label
+    return make_label(nums[0]) if len(nums) == 1 else f"{make_label(nums[0])}-{make_label(nums[-1])}"
 
 
 def _summary(booking: Booking) -> dict:
