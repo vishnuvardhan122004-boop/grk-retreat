@@ -136,7 +136,7 @@ function Bookings() {
         </div>
       )}
       <div className="mb-4 flex flex-col gap-3 sm:flex-row">
-        <input className="input" placeholder="Search name, phone, email, reference or serial (A12)" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="input" placeholder="Search name, phone, email, reference or serial (e.g. A004712)" value={q} onChange={(e) => setQ(e.target.value)} />
         <select className="input sm:w-48" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1) }} aria-label="Status filter">
           <option value="">All statuses</option>
           {['paid', 'pending', 'expired', 'failed', 'cancelled'].map((x) => <option key={x} value={x}>{x}</option>)}

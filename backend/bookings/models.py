@@ -117,7 +117,8 @@ class Ticket(models.Model):
 
     @property
     def serial_label(self):
-        return f"A{self.serial}" if self.serial else self.ticket_id
+        from .serials import make_label
+        return make_label(self.serial) if self.serial else self.ticket_id
 
     def __str__(self):
         return self.serial_label

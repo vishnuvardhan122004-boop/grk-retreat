@@ -351,8 +351,10 @@ class AdminBookingsView(APIView):
         if q:
             cond = (Q(reference__icontains=q) | Q(customer_name__icontains=q)
                     | Q(customer_phone__icontains=q) | Q(customer_email__icontains=q))
-            if q[:1].upper() == "A" and q[1:].isdigit():  # search by serial like A12
-                cond |= Q(tickets__serial=int(q[1:]))
+            from .serials import parse_label
+            n = parse_label(q)  # search by serial like A004712 (only genuine codes match)
+            if n:
+                cond |= Q(tickets__serial=n)
             qs = qs.filter(cond).distinct()
         try:
             page = max(int(request.query_params.get("page", 1)), 1)
