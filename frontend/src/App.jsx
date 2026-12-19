@@ -37,6 +37,10 @@ export default function App() {
         <Route path="/counter" element={<Counter />} />
         <Route path="/console" element={<AdminConsole />} />
         <Route path="/legal/:kind" element={<Legal />} />
+        <Route path="/contact" element={<Legal kind="contact" />} />
+        <Route path="/terms" element={<Legal kind="terms" />} />
+        <Route path="/privacy" element={<Legal kind="privacy" />} />
+        <Route path="/refund-policy" element={<Legal kind="refund" />} />
         <Route path="*" element={<Legal notFound />} />
       </Routes>
     </>
