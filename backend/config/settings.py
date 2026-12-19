@@ -139,6 +139,8 @@ RAZORPAY_KEY_SECRET = env("RAZORPAY_KEY_SECRET", default="")
 RAZORPAY_WEBHOOK_SECRET = env("RAZORPAY_WEBHOOK_SECRET", default="")
 # "checkout" = Razorpay popup on our site; "link" = guest pays on a Razorpay-hosted Payment Link page.
 PAYMENT_MODE = env("PAYMENT_MODE", default="checkout")  # checkout | link | cashfree
+UPI_ID = env("UPI_ID", default="")  # used when the event has no UPI ID set in admin
+UPI_PAYEE_NAME = env("UPI_PAYEE_NAME", default="")
 UPI_HOLD_HOURS = env.int("UPI_HOLD_HOURS", default=48)  # seats stay held this long after the guest sends a UTR
 CASHFREE_APP_ID = env("CASHFREE_APP_ID", default="")
 CASHFREE_SECRET_KEY = env("CASHFREE_SECRET_KEY", default="")

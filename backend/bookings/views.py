@@ -73,7 +73,7 @@ class CreateBookingView(APIView):
             return Response({
                 "reference": booking.reference, "access_token": booking.access_token, "amount": str(booking.total),
                 "currency": "INR", "expires_at": booking.expires_at,
-                "upi": {"upi_id": ev.upi_id, "payee": ev.upi_payee_name or ev.name, "link": services.upi_link(booking),
+                "upi": {"upi_id": services.upi_account(ev)[0], "payee": services.upi_account(ev)[1], "link": services.upi_link(booking),
                         "qr_url": request.build_absolute_uri(
                             f"/api/v1/bookings/{booking.reference}/upi-qr.png?token={booking.access_token}")},
             }, status=201)
@@ -144,7 +144,7 @@ class UPIQRView(APIView):
 
     def get(self, request, reference):
         booking = get_booking_or_404(reference, request.query_params.get("token"))
-        if booking is None or booking.status != Booking.Status.PENDING or not booking.event.upi_id:
+        if booking is None or booking.status != Booking.Status.PENDING or not services.upi_account(booking.event)[0]:
             return err("Not found.", "not_found", 404)
         import io
 
