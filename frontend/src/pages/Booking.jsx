@@ -50,7 +50,7 @@ export default function Booking() {
     phone: !PHONE.test(form.phone.replace(/[\s-]/g, '')) && 'Enter a valid mobile number',
     email: !EMAIL.test(form.email) && 'Enter a valid email address',
   }
-  const detailsOk = loginMode ? !!acct.customer?.phone_verified : !errs.name && !errs.phone && !errs.email
+  const detailsOk = loginMode ? (acct.config.phone_verification ? !!acct.customer?.phone_verified : !!acct.customer?.phone) : !errs.name && !errs.phone && !errs.email
 
   const next = () => {
     if (step === 2 && !detailsOk) return setTouched(true)
@@ -139,7 +139,7 @@ export default function Booking() {
           )}
 
           {step === 2 && loginMode && (
-            <AccountStep clientId={acct.config.google_client_id} customer={acct.customer} onSignOut={acct.signOut} />
+            <AccountStep clientId={acct.config.google_client_id} smsOn={acct.config.phone_verification} customer={acct.customer} onSignOut={acct.signOut} />
           )}
 
           {step === 2 && !loginMode && (

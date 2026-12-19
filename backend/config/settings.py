@@ -145,8 +145,10 @@ FAST2SMS_ROUTE = env("FAST2SMS_ROUTE", default="q")  # "q" = Quick SMS (no DLT),
 FAST2SMS_SENDER_ID = env("FAST2SMS_SENDER_ID", default="")
 FAST2SMS_MESSAGE_ID = env("FAST2SMS_MESSAGE_ID", default="")
 SMS_BACKEND = env("SMS_BACKEND", default="fast2sms" if FAST2SMS_API_KEY else ("console" if DEBUG else "fast2sms"))
-# Login is enforced only once BOTH Google and SMS are configured, so the site never locks itself out.
-REQUIRE_CUSTOMER_LOGIN = env.bool("REQUIRE_CUSTOMER_LOGIN", default=bool(GOOGLE_CLIENT_ID and FAST2SMS_API_KEY))
+# Google sign-in is required as soon as a client id is set. The SMS code check is added once an SMS key exists;
+# until then guests type their mobile number (stored, not verified).
+REQUIRE_CUSTOMER_LOGIN = env.bool("REQUIRE_CUSTOMER_LOGIN", default=bool(GOOGLE_CLIENT_ID))
+REQUIRE_PHONE_VERIFICATION = env.bool("REQUIRE_PHONE_VERIFICATION", default=bool(FAST2SMS_API_KEY))
 
 # --- Email (optional): set EMAIL_HOST etc. to send ticket links. Without it, no email is sent. ---
 EMAIL_HOST = env("EMAIL_HOST", default="")

@@ -52,6 +52,11 @@ export const accountApi = {
     return r
   },
   me: () => asCustomer(() => request('/auth/me/', { headers: customerAuth() })),
+  setPhone: async (phone) => {
+    const customer = await asCustomer(() => request('/auth/me/', { method: 'PATCH', body: { phone }, headers: customerAuth() }))
+    customerSession.set({ ...customerSession.get(), customer })
+    return customer
+  },
   sendCode: (phone) => asCustomer(() => request('/auth/phone/send/', { method: 'POST', body: { phone }, headers: customerAuth() })),
   verifyCode: async (phone, code) => {
     const customer = await asCustomer(() => request('/auth/phone/verify/', { method: 'POST', body: { phone, code }, headers: customerAuth() }))

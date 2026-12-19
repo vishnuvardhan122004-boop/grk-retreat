@@ -534,8 +534,8 @@ class SeniorReviewTests(Base):
             self.assertTrue(im.image.name.endswith(".jpg"))
 
 
-@override_settings(REQUIRE_CUSTOMER_LOGIN=True, GOOGLE_CLIENT_ID="test-client.apps.googleusercontent.com",
-                   SMS_BACKEND="console")
+@override_settings(REQUIRE_CUSTOMER_LOGIN=True, REQUIRE_PHONE_VERIFICATION=True,
+                   GOOGLE_CLIENT_ID="test-client.apps.googleusercontent.com", SMS_BACKEND="console")
 class AccountTests(Base):
     def google(self, sub="g-1", email="Guest@Example.com", name="Guest One"):
         info = {"sub": sub, "email": email, "name": name, "email_verified": True, "iss": "accounts.google.com"}
@@ -559,7 +559,8 @@ class AccountTests(Base):
 
     def test_config_exposes_only_public_values(self):
         r = APIClient().get("/api/v1/auth/config/").json()
-        self.assertEqual(r, {"login_required": True, "google_client_id": "test-client.apps.googleusercontent.com"})
+        self.assertEqual(r, {"login_required": True, "google_client_id": "test-client.apps.googleusercontent.com",
+                             "phone_verification": True})
 
     def test_google_login_creates_customer_and_normalises_email(self):
         from accounts.models import Customer
@@ -694,3 +695,38 @@ class AccountTests(Base):
     def test_login_not_enforced_until_configured(self):
         with override_settings(REQUIRE_CUSTOMER_LOGIN=False):
             self.assertEqual(self.book(1).status_code, 201)
+
+
+@override_settings(REQUIRE_CUSTOMER_LOGIN=True, REQUIRE_PHONE_VERIFICATION=False,
+                   GOOGLE_CLIENT_ID="test-client.apps.googleusercontent.com")
+class GoogleOnlyTests(AccountTests):
+    """Google sign-in required, no SMS key yet: guests type their number (unverified)."""
+
+    test_booking_requires_login_then_verified_phone = None  # SMS-mode behaviour; covered in AccountTests
+    test_config_exposes_only_public_values = None
+
+    def test_config_reports_no_phone_verification(self):
+        r = APIClient().get("/api/v1/auth/config/").json()
+        self.assertEqual((r["login_required"], r["phone_verification"]), (True, False))
+
+    def test_must_sign_in_but_no_sms_needed(self):
+        payload = {"ticket_type": self.tt.id, "quantity": 1, "accept_terms": True}
+        self.assertEqual(APIClient().post("/api/v1/bookings/", payload, format="json").status_code, 401)
+        c = self.google()
+        r = c.post("/api/v1/bookings/", payload, format="json")
+        self.assertEqual((r.status_code, r.json()["error"]["code"]), (400, "phone_missing"))
+        me = c.patch("/api/v1/auth/me/", {"phone": "+91 98765 43210"}, format="json").json()
+        self.assertEqual((me["phone"], me["phone_verified"]), ("9876543210", False))
+        r = c.post("/api/v1/bookings/", payload, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        b = Booking.objects.get()
+        self.assertEqual((b.customer_phone, b.customer_email), ("9876543210", "guest@example.com"))
+
+    def test_invalid_phone_rejected_on_profile(self):
+        c = self.google()
+        self.assertEqual(c.patch("/api/v1/auth/me/", {"phone": "123"}, format="json").status_code, 400)
+
+    def test_phone_cannot_be_set_directly_when_sms_verification_on(self):
+        with override_settings(REQUIRE_PHONE_VERIFICATION=True):
+            c = self.google()
+            self.assertEqual(c.patch("/api/v1/auth/me/", {"phone": "9876543210"}, format="json").status_code, 403)

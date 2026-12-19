@@ -59,8 +59,10 @@ class CreateBookingView(APIView):
             # Identity comes from the verified account, never from the request body.
             if cust is None:
                 return err("Please sign in with Google to book.", "login_required", 401)
-            if not cust.phone_verified:
+            if settings.REQUIRE_PHONE_VERIFICATION and not cust.phone_verified:
                 return err("Please verify your mobile number first.", "phone_not_verified", 403)
+            if not cust.phone:
+                return err("Please add your mobile number.", "phone_missing", 400)
             name = d.get("name") or cust.name or cust.email.split("@")[0]
             phone, email = cust.phone, cust.email
         else:

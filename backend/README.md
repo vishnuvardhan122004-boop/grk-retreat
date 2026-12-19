@@ -85,7 +85,7 @@ phone/email from the verified account (never from the request body). Login is en
 
 | Variable (Railway, service `api`) | Value |
 |---|---|
-| `GOOGLE_CLIENT_ID` | OAuth Web client id (`...apps.googleusercontent.com`). Not secret. |
+| `GOOGLE_CLIENT_ID` | (turns on Google login by itself) OAuth Web client id (`...apps.googleusercontent.com`). Not secret. |
 | `FAST2SMS_API_KEY` | Fast2SMS dev API key (secret). |
 | `FAST2SMS_ROUTE` | `q` (Quick SMS, no DLT, default) or `dlt` (approved template). |
 | `FAST2SMS_SENDER_ID`, `FAST2SMS_MESSAGE_ID` | Only for `dlt`: your approved sender id and template message id (one `{#var#}` for the code). |

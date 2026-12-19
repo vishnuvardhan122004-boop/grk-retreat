@@ -29,7 +29,8 @@ def login_required() -> bool:
 
 class ConfigView(APIView):
     def get(self, request):
-        return Response({"login_required": login_required(), "google_client_id": settings.GOOGLE_CLIENT_ID})
+        return Response({"login_required": login_required(), "google_client_id": settings.GOOGLE_CLIENT_ID,
+                         "phone_verification": bool(settings.REQUIRE_PHONE_VERIFICATION)})
 
 
 class GoogleLoginView(APIView):
@@ -66,6 +67,14 @@ class MeView(CustomerView):
         if len(name) >= 2:
             c.name = name
             c.save(update_fields=["name"])
+        if "phone" in request.data:
+            if settings.REQUIRE_PHONE_VERIFICATION:  # with SMS on, the phone can only be set by verifying a code
+                return Response({"error": {"code": "verify_required", "message": "Verify your number by SMS."}}, status=403)
+            try:
+                c.phone, c.phone_verified_at = services.normalize_phone(str(request.data["phone"])), None
+            except services.AccountError as e:
+                return err(e)
+            c.save(update_fields=["phone", "phone_verified_at"])
         return Response(profile(c))
 
 
