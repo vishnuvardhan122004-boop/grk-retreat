@@ -29,4 +29,6 @@ const ART = [
   [/food|dinner|buffet|feast|starter|snack/i, 'photo-food.jpg'],
 ]
 const CYCLE = ['photo-dj.jpg', 'photo-food.jpg', 'photo-fire.jpg', 'photo-crackers.jpg', 'photo-drinks.jpg']
+// Keep the subject centred when a photo is cropped to the card shape.
+export const posFor = (src = '') => (/photo-dj/.test(src) ? '50% 62%' : /photo-food/.test(src) ? '50% 42%' : /photo-fire/.test(src) ? '50% 70%' : '50% 50%')
 export const artFor = (title = '', i = 0) => I((ART.find(([re]) => re.test(title)) || [0, CYCLE[i % CYCLE.length]])[1])
