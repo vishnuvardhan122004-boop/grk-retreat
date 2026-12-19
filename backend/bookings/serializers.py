@@ -10,9 +10,10 @@ PHONE_RE = re.compile(r"^\+?[0-9]{10,13}$")
 class CreateBookingSerializer(serializers.Serializer):
     ticket_type = serializers.IntegerField(min_value=1)
     quantity = serializers.IntegerField(min_value=1, max_value=50)
-    name = serializers.CharField(max_length=120, trim_whitespace=True)
-    phone = serializers.CharField(max_length=20)
-    email = serializers.EmailField()
+    # With guest login enabled the server takes phone/email from the verified account; these are then optional.
+    name = serializers.CharField(max_length=120, trim_whitespace=True, required=False)
+    phone = serializers.CharField(max_length=20, required=False)
+    email = serializers.EmailField(required=False)
     accept_terms = serializers.BooleanField()
 
     def validate_phone(self, v):

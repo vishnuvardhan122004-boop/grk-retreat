@@ -34,6 +34,8 @@ class Booking(models.Model):
     access_token = models.CharField(max_length=64, default=new_access_token, editable=False)
     event = models.ForeignKey(Event, on_delete=models.PROTECT, related_name="bookings")
     ticket_type = models.ForeignKey(TicketType, on_delete=models.PROTECT, related_name="bookings")
+    customer = models.ForeignKey("accounts.Customer", null=True, blank=True, on_delete=models.SET_NULL,
+                                 related_name="bookings")
     quantity = models.PositiveSmallIntegerField()
     customer_name = models.CharField(max_length=120)
     customer_phone = models.CharField(max_length=20)

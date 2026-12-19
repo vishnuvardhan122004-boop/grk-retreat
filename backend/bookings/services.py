@@ -47,7 +47,7 @@ def expire_stale_bookings(now=None) -> int:
 MAX_OPEN_HOLDS = 3  # unpaid bookings one phone/email may hold at once (stops bots hoarding stock)
 
 
-def _reserve(*, ticket_type_id, quantity, name, phone, email, accept_terms, idempotency_key):
+def _reserve(*, ticket_type_id, quantity, name, phone, email, accept_terms, idempotency_key, customer=None):
     """Short DB transaction: validate, lock stock row, create the PENDING booking (the hold)."""
     if not accept_terms:
         raise BookingError("Terms and conditions must be accepted.", "terms_not_accepted")
@@ -79,17 +79,19 @@ def _reserve(*, ticket_type_id, quantity, name, phone, email, accept_terms, idem
         price = compute_price(tt, quantity)
         booking = Booking.objects.create(
             event=tt.event, ticket_type=tt, quantity=quantity,
-            customer_name=name, customer_phone=phone, customer_email=email,
+            customer=customer, customer_name=name, customer_phone=phone, customer_email=email,
             unit_price=tt.price, idempotency_key=idempotency_key or None, terms_accepted_at=now,
             expires_at=now + timedelta(minutes=settings.BOOKING_HOLD_MINUTES), **price,
         )
         return booking, True
 
 
-def create_booking(*, ticket_type_id, quantity, name, phone, email, accept_terms, idempotency_key=None, ip=None):
+def create_booking(*, ticket_type_id, quantity, name, phone, email, accept_terms, idempotency_key=None, ip=None,
+                   customer=None):
     expire_stale_bookings()  # lazy cleanup: no scheduler required
     booking, created = _reserve(ticket_type_id=ticket_type_id, quantity=quantity, name=name, phone=phone,
-                                email=email, accept_terms=accept_terms, idempotency_key=idempotency_key)
+                                email=email, accept_terms=accept_terms, idempotency_key=idempotency_key,
+                                customer=customer)
     if not created:
         return booking, booking.payments.first()
     # The Razorpay call happens OUTSIDE the transaction so no DB lock/connection is held during network I/O.

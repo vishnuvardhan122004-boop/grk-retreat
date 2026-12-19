@@ -6,6 +6,7 @@ from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 from bookings import views as b
 from events.admin_api import EventAdminView, SERIALIZERS, make_viewset
+from accounts import views as acc
 from events.views import CurrentEventView
 from rest_framework.routers import SimpleRouter
 
@@ -30,8 +31,13 @@ def healthz(request):
 
 api = [
     path("event/", CurrentEventView.as_view()),
+    path("auth/config/", acc.ConfigView.as_view()),
+    path("auth/google/", acc.GoogleLoginView.as_view()),
+    path("auth/me/", acc.MeView.as_view()),
+    path("auth/phone/send/", acc.SendCodeView.as_view()),
+    path("auth/phone/verify/", acc.VerifyCodeView.as_view()),
+    path("me/bookings/", acc.MyBookingsView.as_view()),
     path("bookings/", b.CreateBookingView.as_view()),
-    path("bookings/find/", b.FindBookingsView.as_view()),
     path("bookings/<str:reference>/", b.BookingDetailView.as_view()),
     path("bookings/<str:reference>/verify-payment/", b.VerifyPaymentView.as_view()),
     path("tickets/<str:ticket_id>/qr.png", b.TicketQRView.as_view()),

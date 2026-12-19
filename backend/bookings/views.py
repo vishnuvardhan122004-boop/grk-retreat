@@ -19,6 +19,8 @@ from events.models import Event, TicketType
 
 from . import gateway, services
 from .auth import token_expired
+from accounts.auth import CustomerAuthentication
+from accounts.views import login_required
 from .models import AuditLog, Booking, Payment, Ticket, WebhookEvent
 from .serializers import BookingSerializer, CreateBookingSerializer, VerifyPaymentSerializer
 
@@ -43,6 +45,7 @@ def get_booking_or_404(reference, token):
 
 
 class CreateBookingView(APIView):
+    authentication_classes = [CustomerAuthentication]
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "booking"
 
@@ -51,10 +54,23 @@ class CreateBookingView(APIView):
         s = CreateBookingSerializer(data=request.data)
         s.is_valid(raise_exception=True)
         d = s.validated_data
+        cust = getattr(request.user, "customer", None)
+        if login_required():
+            # Identity comes from the verified account, never from the request body.
+            if cust is None:
+                return err("Please sign in with Google to book.", "login_required", 401)
+            if not cust.phone_verified:
+                return err("Please verify your mobile number first.", "phone_not_verified", 403)
+            name = d.get("name") or cust.name or cust.email.split("@")[0]
+            phone, email = cust.phone, cust.email
+        else:
+            if not all(d.get(k) for k in ("name", "phone", "email")):
+                return err("Name, mobile number and email are required.", "missing_details")
+            name, phone, email = d["name"], d["phone"], d["email"]
         try:
             booking, payment = services.create_booking(
-                ticket_type_id=d["ticket_type"], quantity=d["quantity"], name=d["name"], phone=d["phone"],
-                email=d["email"], accept_terms=d["accept_terms"],
+                ticket_type_id=d["ticket_type"], quantity=d["quantity"], name=name, phone=phone,
+                email=email, accept_terms=d["accept_terms"], customer=cust,
                 idempotency_key=request.headers.get("Idempotency-Key"), ip=client_ip(request),
             )
         except services.BookingError as e:
@@ -111,30 +127,6 @@ class BookingDetailView(APIView):
         if booking.status == Booking.Status.PENDING:
             booking = services.reconcile(booking)  # picks up payments whose callback/webhook never arrived
         return Response(BookingSerializer(booking, context={"request": request}).data)
-
-
-class FindBookingsView(APIView):
-    """Returning customer: both the email AND mobile number used at purchase must match.
-    Always answers 200 with a (possibly empty) list so it cannot be used to probe who has booked."""
-
-    throttle_classes = [ScopedRateThrottle]
-    throttle_scope = "find"
-
-    def post(self, request):
-        email = str(request.data.get("email", "")).strip().lower()
-        phone = services.normalize_phone(str(request.data.get("phone", "")))
-        out = []
-        if "@" in email and len(phone) == 10:
-            qs = Booking.objects.filter(customer_email__iexact=email, status=Booking.Status.PAID).select_related(
-                "event", "ticket_type").order_by("-paid_at")
-            for b in qs:
-                if services.normalize_phone(b.customer_phone) != phone:
-                    continue
-                out.append({"reference": b.reference, "access_token": b.access_token, "event": b.event.name,
-                            "ticket_type": b.ticket_type.name, "quantity": b.quantity,
-                            "serials": services.serial_range(list(b.tickets.all())), "paid_at": b.paid_at})
-        AuditLog.log("booking.find", ip=client_ip(request), found=len(out))
-        return Response(out)
 
 
 class TicketQRView(APIView):
