@@ -369,6 +369,24 @@ class AdminBookingsView(APIView):
         return Response({"count": total, "page": page, "page_size": size, "results": rows})
 
 
+class AdminBookingActionView(APIView):
+    """Superuser: POST admin-api/bookings/<reference>/<confirm|cancel>/."""
+    permission_classes = [IsSuperUser]
+
+    def post(self, request, reference, action):
+        try:
+            if action == "confirm":
+                b = services.admin_confirm(reference, request.user.username, ip=client_ip(request))
+            elif action == "cancel":
+                b = services.admin_cancel(reference, request.user.username,
+                                          reason=str(request.data.get("reason", "")), ip=client_ip(request))
+            else:
+                return err("Unknown action.", "bad_action", 404)
+        except services.BookingError as e:
+            return err(e.message, e.code, 404 if e.code == "not_found" else 400)
+        return Response({"reference": b.reference, "status": b.status})
+
+
 class AdminActivityView(APIView):
     """Superuser: latest audit trail (bookings, payments, webhooks, logins, check-ins)."""
     permission_classes = [IsSuperUser]

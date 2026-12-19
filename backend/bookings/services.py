@@ -301,3 +301,52 @@ def send_ticket_email(booking: Booking):
         )
     except Exception:  # noqa: BLE001
         logging.getLogger(__name__).exception("ticket email failed for %s", booking.reference)
+
+
+def admin_confirm(reference, actor, ip=None):
+    """Superuser 'push it': issue tickets for a booking that never got confirmed (e.g. money received, ticket missing)."""
+    with transaction.atomic():
+        booking = Booking.objects.select_for_update().filter(reference=reference).first()
+        if booking is None:
+            raise BookingError("Booking not found.", "not_found")
+        if booking.status == Booking.Status.PAID:
+            raise BookingError("This booking is already confirmed.", "already_paid")
+        if booking.status == Booking.Status.CANCELLED:
+            raise BookingError("Cancelled bookings cannot be confirmed. Create a new booking instead.", "cancelled")
+        tt = TicketType.objects.select_for_update().get(pk=booking.ticket_type_id)
+        already_counted = booking.status == Booking.Status.REFUND_DUE or (
+            booking.status == Booking.Status.PENDING and booking.expires_at > timezone.now())
+        if not already_counted and tt.sold_or_held() + booking.quantity > tt.total_inventory:
+            raise BookingError("Not enough tickets left to confirm this booking. Increase stock first.", "sold_out")
+        previous = booking.status
+        booking.status = Booking.Status.PAID
+        booking.paid_at = booking.paid_at or timezone.now()
+        booking.save(update_fields=["status", "paid_at"])
+        if not booking.tickets.exists():
+            Event.objects.select_for_update().get(pk=booking.event_id)
+            last = Ticket.objects.aggregate(m=Max("serial"))["m"] or 0
+            Ticket.objects.bulk_create([Ticket(booking=booking, serial=last + i) for i in range(1, booking.quantity + 1)])
+        else:
+            booking.tickets.filter(status=Ticket.Status.VOID).update(status=Ticket.Status.VALID)
+        AuditLog.log("booking.admin_confirmed", actor=actor, target=booking.reference, ip=ip, previous=previous)
+        transaction.on_commit(lambda: send_ticket_email(booking))
+    return booking
+
+
+def admin_cancel(reference, actor, reason="", ip=None):
+    """Superuser: cancel a booking. Tickets are voided (QR stops working) and seats go back on sale."""
+    with transaction.atomic():
+        booking = Booking.objects.select_for_update().filter(reference=reference).first()
+        if booking is None:
+            raise BookingError("Booking not found.", "not_found")
+        if booking.status == Booking.Status.CANCELLED:
+            raise BookingError("Already cancelled.", "already_cancelled")
+        if booking.tickets.filter(status=Ticket.Status.CHECKED_IN).exists():
+            raise BookingError("A guest on this booking has already entered, so it cannot be cancelled.", "already_admitted")
+        previous = booking.status
+        booking.status = Booking.Status.CANCELLED
+        booking.save(update_fields=["status"])
+        booking.tickets.update(status=Ticket.Status.VOID)
+        AuditLog.log("booking.admin_cancelled", actor=actor, target=booking.reference, ip=ip,
+                     previous=previous, reason=reason[:200], amount=str(booking.total))
+    return booking

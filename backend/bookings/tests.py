@@ -799,3 +799,29 @@ class BothOptionsTests(Base):
                                       format="json") for _ in range(5)]
         self.assertEqual(codes[0].json(), [])
         self.assertIn(429, [c.status_code for c in codes])
+
+
+class AdminBookingActionTests(ContentAdminTests):
+    def act(self, ref, action, client=None):
+        return (client or self.boss).post(f"/api/v1/admin-api/bookings/{ref}/{action}/", {}, format="json")
+
+    def test_confirm_pending_issues_tickets_and_cancel_frees_stock(self):
+        ref = self.book(2).json()["reference"]
+        self.assertEqual(self.act(ref, "confirm").json()["status"], "paid")
+        b = Booking.objects.get(reference=ref)
+        self.assertEqual(b.tickets.filter(status="valid").count(), 2)
+        self.assertEqual(self.act(ref, "confirm").status_code, 400)  # already paid
+        self.assertEqual(self.act(ref, "cancel").json()["status"], "cancelled")
+        self.assertEqual(b.tickets.filter(status="void").count(), 2)
+        self.assertEqual(self.tt.sold_or_held(), 0)
+        self.assertEqual(self.act(ref, "confirm").status_code, 400)  # cancelled stays cancelled
+        from .models import AuditLog
+        self.assertTrue(AuditLog.objects.filter(action="booking.admin_cancelled", actor="boss").exists())
+
+    def test_cannot_cancel_after_entry_and_needs_superuser(self):
+        ref = self.book(1).json()["reference"]
+        self.act(ref, "confirm")
+        self.assertEqual(self.act(ref, "cancel", APIClient()).status_code, 401)
+        Booking.objects.get(reference=ref).tickets.update(status="checked_in")
+        self.assertEqual(self.act(ref, "cancel").status_code, 400)
+        self.assertEqual(self.act("NOPE", "cancel").status_code, 404)

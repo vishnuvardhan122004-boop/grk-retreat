@@ -99,6 +99,7 @@ export const staffApi = {
   checkIn: (code, admit) => guarded(() => request('/checkin/', { method: 'POST', body: { code, admit }, headers: auth() })),
   dashboard: () => guarded(() => request('/admin-api/dashboard/', { headers: auth() })),
   bookings: (params) => guarded(() => request(`/admin-api/bookings/?${new URLSearchParams(params)}`, { headers: auth() })),
+  bookingAction: (ref, action, body = {}) => guarded(() => request(`/admin-api/bookings/${ref}/${action}/`, { method: 'POST', body, headers: auth() })),
   activity: (action = '') => guarded(() => request(`/admin-api/activity/${action ? `?action=${action}` : ''}`, { headers: auth() })),
   getEvent: () => guarded(() => request('/admin-api/event/', { headers: auth() })),
   saveEvent: (body) => guarded(() => request('/admin-api/event/', { method: 'PATCH', body, headers: auth() })),

@@ -50,6 +50,7 @@ api = [
     path("admin-api/event/", EventAdminView.as_view()),
     *router.urls,
     path("admin-api/bookings/", b.AdminBookingsView.as_view()),
+    path("admin-api/bookings/<str:reference>/<str:action>/", b.AdminBookingActionView.as_view()),
     path("admin-api/activity/", b.AdminActivityView.as_view()),
     path("admin-api/dashboard/", b.DashboardView.as_view()),
     path("admin-api/bookings.csv", b.BookingsCSVView.as_view()),

@@ -111,14 +111,14 @@ function Bookings() {
         <input className="input" placeholder="Search name, phone, email, reference or serial (A12)" value={q} onChange={(e) => setQ(e.target.value)} />
         <select className="input sm:w-48" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1) }} aria-label="Status filter">
           <option value="">All statuses</option>
-          {['paid', 'pending', 'expired', 'failed', 'refund_due'].map((x) => <option key={x} value={x}>{x}</option>)}
+          {['paid', 'pending', 'expired', 'failed', 'refund_due', 'cancelled'].map((x) => <option key={x} value={x}>{x}</option>)}
         </select>
       </div>
       <State s={s} />
       {d && (
         <>
-          <Table head={['Serials', 'Reference', 'Guest', 'Phone', 'Ticket', 'Total', 'Status', 'In', 'Booked']}
-            rows={d.results.map((b) => [<span className="font-mono text-gold">{b.serials || '-'}</span>, <span className="font-mono">{b.reference}</span>, <>{b.name}<br /><span className="text-xs text-neutral-500">{b.email}</span></>, b.phone, `${b.quantity} × ${b.ticket_type}`, inr(b.total), <span className={badge[b.status]}>{b.status}</span>, `${b.admitted}/${b.guests}`, ts(b.created_at)])}
+          <Table head={['Serials', 'Reference', 'Guest', 'Phone', 'Ticket', 'Total', 'Status', 'In', 'Booked', 'Actions']}
+            rows={d.results.map((b) => [<span className="font-mono text-gold">{b.serials || '-'}</span>, <span className="font-mono">{b.reference}</span>, <>{b.name}<br /><span className="text-xs text-neutral-500">{b.email}</span></>, b.phone, `${b.quantity} × ${b.ticket_type}`, inr(b.total), <span className={badge[b.status]}>{b.status}</span>, `${b.admitted}/${b.guests}`, ts(b.created_at), <Actions b={b} onDone={s.reload || (() => setPage((p) => p))} />])}
             empty="No bookings match." />
           <div className="mt-4 flex items-center justify-between text-sm text-neutral-400">
             <span>{d.count} booking{d.count === 1 ? '' : 's'}</span>
@@ -130,6 +130,26 @@ function Bookings() {
         </>
       )}
     </>
+  )
+}
+
+function Actions({ b, onDone }) {
+  const [busy, setBusy] = useState(false)
+  const run = async (action) => {
+    const msg = action === 'confirm'
+      ? `Confirm booking ${b.reference} and issue ${b.quantity} ticket(s) for ${b.name}? Only do this if the money was received.`
+      : `Cancel booking ${b.reference} (${b.name}, ${b.quantity} ticket(s))? The QR stops working and the seats go back on sale. Any refund must be done in Razorpay.`
+    if (!window.confirm(msg)) return
+    setBusy(true)
+    try { await staffApi.bookingAction(b.reference, action); onDone && onDone() }
+    catch (e) { window.alert(e.message || 'Failed') }
+    setBusy(false)
+  }
+  return (
+    <span className="flex gap-2 whitespace-nowrap">
+      {b.status !== 'paid' && b.status !== 'cancelled' && <button disabled={busy} className="text-emerald-400 underline" onClick={() => run('confirm')}>Confirm</button>}
+      {b.status !== 'cancelled' && <button disabled={busy} className="text-red-400 underline" onClick={() => run('cancel')}>Cancel</button>}
+    </span>
   )
 }
 
