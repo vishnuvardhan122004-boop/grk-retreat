@@ -13,7 +13,7 @@ const DEFAULTS = {
 5. Fire camp and cracker show areas must be used only as directed by staff. Guests attend at their own risk.
 6. The organiser may change the programme for safety or weather reasons.`,
   privacy_text: `We collect your name, mobile number and email only to issue and verify your tickets and to contact you about the event.
-Payments are processed by Razorpay; we never see or store your card or UPI details.
+Payments are processed by Razorpay. We never store your card details; Razorpay payment records we receive may include limited payment details such as your UPI ID.
 We do not sell your data. Contact the organiser to ask for your details to be corrected or removed.`,
 }
 const kinds = { terms: ['Terms & conditions', 'terms_text'], privacy: ['Privacy policy', 'privacy_text'] }
