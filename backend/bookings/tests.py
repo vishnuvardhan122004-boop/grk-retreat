@@ -845,3 +845,11 @@ class UPITests(Base):
         services.admin_confirm(b.reference, "boss")
         self.assertEqual(Booking.objects.get().status, "paid")
         self.assertEqual(Ticket.objects.count(), 1)
+
+
+@override_settings(PAYMENT_MODE="upi", UPI_ID="env@bank", UPI_PAYEE_NAME="GRK Retreat")
+class UPIEnvFallbackTests(Base):
+    def test_env_upi_id_used_when_event_has_none(self):
+        d = self.book().json()
+        self.assertEqual(d["upi"]["upi_id"], "env@bank")
+        self.assertIn("pa=env%40bank", d["upi"]["link"])

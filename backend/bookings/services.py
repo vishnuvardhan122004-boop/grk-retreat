@@ -467,9 +467,15 @@ def submit_utr(booking: Booking, utr: str, ip=None) -> Booking:
     return b
 
 
+def upi_account(event) -> tuple[str, str]:
+    """(UPI ID, payee name): the event's own settings win, else the UPI_ID / UPI_PAYEE_NAME variables."""
+    return (event.upi_id or settings.UPI_ID, event.upi_payee_name or settings.UPI_PAYEE_NAME or event.name)
+
+
 def upi_link(booking: Booking) -> str:
     from urllib.parse import quote
 
     ev = booking.event
-    return (f"upi://pay?pa={quote(ev.upi_id)}&pn={quote(ev.upi_payee_name or ev.name)}"
+    pa, pn = upi_account(ev)
+    return (f"upi://pay?pa={quote(pa)}&pn={quote(pn)}"
             f"&am={booking.total}&cu=INR&tn={quote(booking.reference)}")
