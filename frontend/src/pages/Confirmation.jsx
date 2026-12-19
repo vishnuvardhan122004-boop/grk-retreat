@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { CheckCircle2, Clock } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import { ErrorState, Loading } from '../components/Status'
-import { api, myBookings } from '../services/api'
+import { api } from '../services/api'
 import TicketActions from '../components/TicketActions'
 import { inr } from '../lib'
 
@@ -14,7 +14,7 @@ export default function Confirmation() {
   const [error, setError] = useState(null)
 
   const load = useCallback(() => api.getBooking(reference, token).then(setB).catch((e) => setError(e.message)), [reference, token])
-  useEffect(() => { load(); if (token) myBookings.add(reference, token) }, [load, reference, token])
+  useEffect(() => { load() }, [load])
   // Webhook may confirm slightly after the redirect: poll while pending.
   useEffect(() => {
     if (b?.status !== 'pending' || Date.now() - new Date(b.expires_at) > 10 * 60 * 1000) return

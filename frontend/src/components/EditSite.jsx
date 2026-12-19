@@ -159,10 +159,10 @@ function ListEditor({ res, fields, blank, toast, label, onCount, showImage, thum
 const order = { key: 'order', type: 'number', label: 'Order (small = first)' }
 const SECTIONS = {
   images: {
-    title: 'Images (hero carousel, about, gallery)', label: 'image', showImage: true,
-    blank: { placement: 'gallery', order: 0, caption: '', alt_text: '', is_active: true },
+    title: 'Images (hero carousel, about)', label: 'image', showImage: true,
+    blank: { placement: 'about', order: 0, caption: '', alt_text: '', is_active: true },
     fields: [
-      { key: 'placement', type: 'select', label: 'Where it appears', options: [['hero', 'Hero carousel (top of page)'], ['about', 'About section'], ['gallery', 'Gallery']] },
+      { key: 'placement', type: 'select', label: 'Where it appears', options: [['hero', 'Hero carousel (top of page)'], ['about', 'About section']] },
       order,
       { key: 'caption', label: 'Caption' },
       { key: 'alt_text', label: 'Short description (for accessibility)' },

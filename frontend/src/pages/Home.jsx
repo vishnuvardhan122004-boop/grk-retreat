@@ -8,7 +8,6 @@ import Programme from '../components/Programme'
 import Tickets from '../components/Tickets'
 import Inclusions from '../components/Inclusions'
 import Rules from '../components/Rules'
-import Gallery from '../components/Gallery'
 import Venue from '../components/Venue'
 import FAQ from '../components/FAQ'
 import Footer from '../components/Footer'
@@ -35,7 +34,6 @@ export default function Home() {
           <Tickets event={event} />
           <Inclusions event={event} />
           <Rules event={event} />
-          <Gallery event={event} />
           <Venue event={event} />
           <FAQ event={event} />
           <Footer event={event} />
