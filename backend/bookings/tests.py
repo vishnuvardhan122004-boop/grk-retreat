@@ -677,6 +677,16 @@ class AccountTests(Base):
         r = APIClient().post("/api/v1/bookings/", payload, format="json")
         self.assertEqual((r.status_code, r.json()["error"]["code"]), (401, "login_required"))
 
+    def test_temporary_password_must_be_changed_before_booking(self):
+        from accounts.models import Customer
+        c = self.authed(self.register())
+        Customer.objects.update(must_change_password=True)
+        r = c.post("/api/v1/bookings/", {"ticket_type": self.tt.id, "quantity": 1, "accept_terms": True}, format="json")
+        self.assertEqual((r.status_code, r.json()["error"]["code"]), (403, "password_change_required"))
+        c.post("/api/v1/auth/password/", {"old_password": "correct-horse-9", "new_password": "brand-new-pass-7"}, format="json")
+        c2 = self.authed(self.login(password="brand-new-pass-7"))
+        self.assertEqual(c2.post("/api/v1/bookings/", {"ticket_type": self.tt.id, "quantity": 1, "accept_terms": True}, format="json").status_code, 201)
+
     def test_booking_uses_account_identity_not_request_body(self):
         c = self.authed(self.register())
         r = c.post("/api/v1/bookings/", {"ticket_type": self.tt.id, "quantity": 2, "accept_terms": True,

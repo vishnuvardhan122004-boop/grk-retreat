@@ -42,7 +42,7 @@ export default function Booking() {
 
   const maxQty = ticket ? Math.min(ticket.max_per_booking, ticket.available) : 1
   const next = () => {
-    if (step === 2 && !guest) return
+    if (step === 2 && (!guest || guest.customer.must_change_password)) return
     setMsg(null)
     setStep((s) => s + 1)
   }
@@ -130,6 +130,7 @@ export default function Booking() {
               <p className="text-neutral-300">Booking as <strong className="text-white">{form.name}</strong></p>
               <p className="text-sm text-neutral-400">{form.phone} · {form.email}</p>
               <p className="text-sm text-neutral-500">Your tickets are saved to this account. Find them anytime under My tickets.</p>
+              {guest.customer.must_change_password && <p className="text-sm text-amber-300">You are using a temporary password. <Link to="/my-tickets" className="underline">Set your own password</Link> before booking.</p>}
               <button className="text-sm text-gold underline" onClick={() => guestApi.logout()}>Not you? Log out</button>
             </div>
           ) : (
@@ -175,7 +176,7 @@ export default function Booking() {
 
         <div className="mt-10 flex items-center justify-between">
           {step > 0 && step < 5 || (step === 5 && !booking) ? <button className="flex items-center gap-2 text-neutral-400 hover:text-white" onClick={() => setStep(step - 1)}><ArrowLeft size={18} />Back</button> : <span />}
-          {step < 5 && <button className="btn btn-gold" disabled={(step === 0 && !ticket) || (step === 2 && !guest) || (step === 4 && !accepted)} onClick={next}>Continue</button>}
+          {step < 5 && <button className="btn btn-gold" disabled={(step === 0 && !ticket) || (step === 2 && (!guest || guest.customer.must_change_password)) || (step === 4 && !accepted)} onClick={next}>Continue</button>}
         </div>
       </main>
     </>

@@ -56,6 +56,8 @@ class CreateBookingView(APIView):
         cust = getattr(request.user, "customer", None)
         if cust is None:
             return err("Please log in or create an account to book.", "login_required", 401)
+        if cust.must_change_password:
+            return err("Please set your own password first (My tickets page), then book.", "password_change_required", 403)
         # Identity always comes from the account, never from the request body.
         name, phone, email = cust.name, cust.phone, cust.email
         try:
