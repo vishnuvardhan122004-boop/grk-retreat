@@ -7,9 +7,9 @@ export default function Experiences({ event }) {
   if (!items.length) return null
   return (
     <Section id="experiences" eyebrow="Included in your ticket" title="What awaits you">
-      <div className="grid gap-px bg-white/10 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {items.map((x, i) => (
-          <article key={x.id} className="group bg-ink">
+          <article key={x.id} className="group overflow-hidden border border-white/10 bg-ink">
             <Img src={x.image || artFor(x.title, i)} alt={x.title} className="aspect-[4/3] w-full transition duration-700 group-hover:scale-[1.03]" />
             <div className="p-6">
               <span className="text-xs text-gold">0{i + 1}</span>
