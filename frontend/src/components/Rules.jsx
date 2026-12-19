@@ -4,10 +4,12 @@ import { isPlaceholder } from '../lib'
 // Standing policies shown on every build. Anything the organiser adds in the console is shown too;
 // a built-in card is skipped when the console already has a rule on the same topic.
 const POLICIES = [
-  { match: /alcohol|liquor|drink/i, title: 'No alcohol', body: 'Alcohol is strictly prohibited: no entry with alcohol and no consumption on the premises. Bags may be checked at the gate.' },
+  { match: /alcohol|liquor|drink/i, title: 'No alcohol', body: 'Alcohol is strictly prohibited: no entry with alcohol and no consumption on the premises.' },
   { match: /cctv|security|safety/i, title: 'CCTV & security', body: 'The whole venue is covered by CCTV, with trained security staff and bouncers on duty all night.' },
   { match: /family|women|ladies/i, title: 'Safe for families and women', body: 'Your family and the women in your group are protected by our security team. You can enjoy the night without worry. Report any problem to staff and it will be handled at once.' },
   { match: /entry|couple/i, title: 'Entry policy', body: 'Open to couples and families. Entry only with a valid QR ticket.' },
+  { match: /child|kid|age/i, title: 'Children', body: 'Parents are welcome to bring children below the age of 5.' },
+  { match: /re-?entry/i, title: 'No re-entry', body: 'There is no re-entry. Once you leave the venue you cannot come back in, so please plan accordingly.' },
   { match: /refund|cancel/i, title: 'No refunds', body: 'All tickets are non-refundable.' },
 ]
 

@@ -7,9 +7,10 @@ import { isPlaceholder } from '../lib'
 
 const DEFAULTS = {
   terms_text: `1. Entry is by a valid QR ticket only. Each ticket admits one guest, and the QR can be scanned once per guest.
-2. No alcohol. Bringing alcohol into the venue and consuming it on the premises are strictly prohibited. Bags may be checked at the gate, and anyone found with alcohol will be refused entry or asked to leave.
+2. No alcohol. Bringing alcohol into the venue and consuming it on the premises are strictly prohibited. Anyone found with alcohol will be refused entry or asked to leave.
 3. Your safety: the whole venue is under CCTV surveillance, with security staff and bouncers on duty throughout the event to protect families and women. Guests who misbehave, harass others or create trouble will be removed without refund.
-4. The event is open to couples and families.
+4. The event is open to couples and families. Parents may bring children below the age of 5.
+   There is no re-entry: once a guest leaves the venue they cannot come back in.
 5. All tickets are non-refundable.
 6. Fire camp and cracker show areas must be used only as directed by staff. Guests attend at their own risk and must follow staff instructions.
 7. The organiser may change the programme for safety or weather reasons.`,
