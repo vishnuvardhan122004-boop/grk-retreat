@@ -3,9 +3,11 @@ import { Link } from 'react-router-dom'
 import { CalendarDays, MapPin } from 'lucide-react'
 import Countdown from './Countdown'
 import { fmtDate } from '../lib'
+import { FALLBACK_HERO } from '../assets'
 
 export default function Hero({ event }) {
-  const slides = event.images.filter((i) => i.placement === 'hero')
+  const uploaded = event.images.filter((i) => i.placement === 'hero')
+  const slides = uploaded.length ? uploaded : FALLBACK_HERO
   const [idx, setIdx] = useState(0)
   useEffect(() => {
     if (slides.length < 2) return
@@ -17,10 +19,10 @@ export default function Hero({ event }) {
     <section className="relative flex min-h-[100svh] items-end overflow-hidden pb-16 pt-24 sm:items-center sm:pb-0">
       <div className="absolute inset-0 bg-gradient-to-br from-ash via-ink to-ink" aria-hidden />
       {slides.map((s, i) => (
-        <img key={s.id} src={s.url} alt={s.alt_text || event.name} fetchpriority={i === 0 ? 'high' : 'low'}
-          className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-1000 ${i === idx ? 'opacity-60' : 'opacity-0'}`} />
+        <img key={s.id} src={s.url} alt={s.alt_text || event.name} fetchPriority={i === 0 ? 'high' : 'low'}
+          className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-1000 ${i === idx ? 'opacity-95' : 'opacity-0'}`} />
       ))}
-      <div className="absolute inset-0 bg-gradient-to-t from-ink via-ink/50 to-ink/30" aria-hidden />
+      <div className="absolute inset-0 bg-gradient-to-t from-ink via-ink/40 to-ink/10" aria-hidden />
       <div className="relative mx-auto w-full max-w-6xl px-5">
         <p className="eyebrow fade-up">An exclusive night</p>
         <h1 className="fade-up mt-4 max-w-3xl text-4xl leading-tight text-white sm:text-6xl lg:text-7xl">{event.name.split(/(GRK)/).map((w, i) => w === 'GRK'

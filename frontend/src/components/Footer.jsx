@@ -1,11 +1,12 @@
 import { Link } from 'react-router-dom'
+import { LOGO } from '../assets'
 
 export default function Footer({ event }) {
   return (
     <footer className="border-t border-white/10 bg-coal pb-28 pt-12 lg:pb-12">
       <div className="mx-auto grid max-w-6xl gap-8 px-5 md:grid-cols-3">
         <div>
-          <p className="font-display text-2xl text-white">GRK <span className="text-gold">Retreat</span></p>
+          <p className="flex items-center gap-3 font-display text-2xl text-white"><img src={LOGO} alt="" width="48" height="48" className="h-12 w-12" />GRK <span className="text-gold">Retreat</span></p>
           <p className="mt-2 text-sm text-neutral-500">{event.organizer_name || 'Organiser details to be added'}</p>
         </div>
         <div className="text-sm text-neutral-400">
