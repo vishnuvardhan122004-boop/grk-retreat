@@ -23,7 +23,7 @@ class Command(BaseCommand):
                 about_text=PH,
                 start_at=datetime(2026, 12, 31, 19, 0, tzinfo=ist),
                 end_at=datetime(2027, 1, 1, 1, 0, tzinfo=ist),
-                venue_name="GRK Retreat", venue_address=PH, min_age=None,
+                venue_name="GRK Retreat", venue_address="GRK Retreat, Pulamathi, Hindupur, Andhra Pradesh 515201", min_age=None,
                 terms_text=PH, privacy_text=PH,
                 is_published=True,
             ),
