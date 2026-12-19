@@ -12,7 +12,7 @@ export default function Navbar() {
   return (
     <header className="fixed inset-x-0 top-0 z-40 border-b border-white/10 bg-ink/80 backdrop-blur">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5">
-        <Link to="/" className="flex items-center gap-2.5 font-display text-xl tracking-wide text-white" aria-label="GRK Retreat home"><img src={LOGO} alt="" width="40" height="40" className="h-10 w-10" />GRK <span className="text-gold">Retreat</span></Link>
+        <Link to="/" className="flex items-center gap-2.5 font-display text-xl tracking-wide text-white" aria-label="GRK Retreat home"><img src={LOGO} alt="GRK" width="69" height="44" className="h-11 w-auto" /><span className="text-gold">Retreat</span></Link>
         <nav className="hidden items-center gap-7 lg:flex" aria-label="Main">
           {links.map(([id, l]) => <a key={id} href={href(id)} className="text-sm text-neutral-300 transition hover:text-gold">{l}</a>)}
           <Link to="/my-tickets" className="text-sm text-neutral-300 transition hover:text-gold">My tickets</Link>
