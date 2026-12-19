@@ -708,3 +708,36 @@ class AccountTests(Base):
         b = self.authed(self.register(phone="9123456789", email="b@example.com"))
         self.assertEqual(b.get("/api/v1/me/bookings/").json(), [])
         self.assertEqual(APIClient().get("/api/v1/me/bookings/").status_code, 401)
+
+
+@override_settings(PAYMENT_MODE="link", FRONTEND_URL="https://grk.example")
+class PaymentLinkTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.link = mock.patch("bookings.gateway.create_payment_link", side_effect=lambda amt, ref, *a, **k: {
+            "id": f"plink_{ref}", "short_url": "https://rzp.io/i/abc"}).start()
+        self.fetch = mock.patch("bookings.gateway.fetch_payment_link").start()
+
+    def test_booking_returns_hosted_url(self):
+        d = self.book().json()
+        self.assertEqual(d["payment_url"], "https://rzp.io/i/abc")
+        self.assertTrue(d["razorpay"]["order_id"].startswith("plink_"))
+        self.assertIn("/booking/", self.link.call_args.args[3])
+
+    def test_webhook_payment_link_paid(self):
+        d = self.book().json()
+        body = json.dumps({"event": "payment_link.paid", "payload": {
+            "payment_link": {"entity": {"id": d["razorpay"]["order_id"], "amount_paid": d["razorpay"]["amount_paise"]}},
+            "payment": {"entity": {"id": "pay_L1"}}}}).encode()
+        s = hmac.new(HOOK_SECRET.encode(), body, hashlib.sha256).hexdigest()
+        r = self.client.post("/api/v1/payments/razorpay/webhook/", data=body, content_type="application/json",
+                             HTTP_X_RAZORPAY_SIGNATURE=s, HTTP_X_RAZORPAY_EVENT_ID="evt_L1")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(Booking.objects.get().status, "paid")
+
+    def test_reconcile_picks_up_paid_link(self):
+        d = self.book().json()
+        self.fetch.return_value = {"status": "paid", "amount_paid": d["razorpay"]["amount_paise"],
+                                   "payments": [{"payment_id": "pay_L2"}]}
+        r = self.client.get(f"/api/v1/bookings/{d['reference']}/?token={d['access_token']}")
+        self.assertEqual(r.json()["status"], "paid")

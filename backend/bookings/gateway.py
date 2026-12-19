@@ -33,3 +33,18 @@ def verify_webhook_signature(body: bytes, signature: str) -> bool:
 
 def order_payments(order_id: str) -> list:
     return _client().order.payments(order_id).get("items", [])
+
+
+def create_payment_link(amount_paise: int, reference: str, description: str, callback_url: str,
+                        name: str = "", email: str = "", contact: str = "") -> dict:
+    customer = {k: v for k, v in {"name": name, "email": email, "contact": contact}.items() if v}
+    data = {
+        "amount": amount_paise, "currency": "INR", "accept_partial": False, "reference_id": reference,
+        "description": description, "customer": customer, "notify": {"sms": False, "email": False},
+        "reminder_enable": False, "callback_url": callback_url, "callback_method": "get",
+    }
+    return _client().payment_link.create(data)
+
+
+def fetch_payment_link(link_id: str) -> dict:
+    return _client().payment_link.fetch(link_id)

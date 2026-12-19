@@ -64,6 +64,10 @@ export default function Booking() {
         b = await api.createBooking(body, idemRef)
         setBooking(b)
       }
+      if (b.payment_url) { // hosted Razorpay payment page; it sends the guest back to the ticket page
+        window.location.href = b.payment_url
+        return
+      }
       const r = await openCheckout({
         keyId: b.razorpay.key_id, orderId: b.razorpay.order_id, amountPaise: b.razorpay.amount_paise,
         name: event.name, description: `${qty} × ${ticket.name}`,
