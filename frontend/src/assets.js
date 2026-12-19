@@ -5,8 +5,8 @@ export const LOGO_FULL = I('logo-full.png')
 
 export const FALLBACK_HERO = [
   { id: 'fh0', url: I('photo-dj.jpg'), alt_text: 'DJ stage and guests at GRK Retreat', placement: 'hero' },
-  { id: 'fh1', url: I('hero-night.jpg'), alt_text: 'GRK Retreat lawn and stage at dusk', placement: 'hero' },
-  { id: 'fh2', url: I('cabins-night.jpg'), alt_text: 'A-frame cabins at GRK Retreat', placement: 'hero' },
+  { id: 'fh1', url: I('photo-fire.jpg'), alt_text: 'Fire camp at GRK Retreat', placement: 'hero' },
+  { id: 'fh2', url: I('venue-stage.jpg'), alt_text: 'The stage and lawn at GRK Retreat', placement: 'hero' },
 ]
 export const FALLBACK_ABOUT = [
   { id: 'fa0', url: I('photo-dj.jpg'), alt_text: 'DJ stage and guests at GRK Retreat', placement: 'about' },
