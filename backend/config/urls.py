@@ -40,6 +40,8 @@ api = [
     path("bookings/", b.CreateBookingView.as_view()),
     path("bookings/find/", b.FindBookingsView.as_view()),
     path("bookings/<str:reference>/", b.BookingDetailView.as_view()),
+    path("bookings/<str:reference>/submit-utr/", b.SubmitUTRView.as_view()),
+    path("bookings/<str:reference>/upi-qr.png", b.UPIQRView.as_view()),
     path("bookings/<str:reference>/verify-payment/", b.VerifyPaymentView.as_view()),
     path("tickets/<str:ticket_id>/qr.png", b.TicketQRView.as_view()),
     path("payments/razorpay/webhook/", b.razorpay_webhook),

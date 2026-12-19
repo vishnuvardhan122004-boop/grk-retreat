@@ -48,6 +48,15 @@ export default function Booking() {
     setStep((s) => s + 1)
   }
 
+  const [utr, setUtr] = useState('')
+  async function sendUtr() {
+    setBusy(true); setMsg(null)
+    try {
+      await api.submitUtr(booking.reference, { access_token: booking.access_token, utr })
+      navigate(`/booking/${booking.reference}?token=${encodeURIComponent(booking.access_token)}`)
+    } catch (e) { setMsg(e.message) } finally { setBusy(false) }
+  }
+
   async function pay() {
     let idemRef = idem
     setBusy(true)
@@ -65,6 +74,7 @@ export default function Booking() {
         b = await api.createBooking(body, idemRef)
         setBooking(b)
       }
+      if (b.upi) return // UPI mode: the guest now pays and sends the transaction ID below
       if (b.cashfree) { // Cashfree hosted checkout; it sends the guest back to the ticket page
         await openCashfree(b.cashfree.payment_session_id, b.cashfree.mode)
         return
@@ -173,10 +183,25 @@ export default function Booking() {
             </div>
           )}
 
-          {step === 5 && est && (
+          {step === 5 && est && booking?.upi && (
+            <div className="space-y-4">
+              <p className="text-neutral-300">Pay <strong className="text-gold">{inr(booking.amount)}</strong> with any UPI app, then enter the 12-digit transaction ID (UTR) below.</p>
+              <div className="flex flex-col items-center gap-3 border border-gold/40 bg-coal p-5">
+                <img src={booking.upi.qr_url} alt="UPI QR code to pay" className="h-56 w-56 bg-white p-2" />
+                <p className="text-sm text-neutral-400">UPI ID: <span className="font-mono text-white">{booking.upi.upi_id}</span></p>
+                <a href={booking.upi.link} className="btn btn-line !min-h-[40px]">Open my UPI app</a>
+              </div>
+              <label className="block text-sm text-neutral-300">UPI transaction ID (UTR, 12 digits)
+                <input className="input mt-1" inputMode="numeric" maxLength={12} value={utr} onChange={(e) => setUtr(e.target.value.replace(/\D/g, ''))} placeholder="e.g. 412345678901" />
+              </label>
+              <button className="btn btn-gold w-full" disabled={busy || utr.length !== 12} onClick={sendUtr}>{busy ? 'Please wait…' : 'I have paid'}</button>
+              <p className="text-xs text-neutral-500">Your seats are held. Your ticket is issued once the organiser confirms the payment in their bank.</p>
+            </div>
+          )}
+          {step === 5 && est && !booking?.upi && (
             <div className="space-y-4">
               <p className="text-neutral-300">{qty} × {ticket.name} for {form.name}. Total <strong className="text-gold">{inr(est.total)}</strong>.</p>
-              <button className="btn btn-gold w-full" disabled={busy} onClick={pay}>{busy ? 'Please wait…' : booking ? 'Retry payment' : 'Pay securely with Razorpay'}</button>
+              <button className="btn btn-gold w-full" disabled={busy} onClick={pay}>{busy ? 'Please wait…' : booking ? 'Retry payment' : 'Continue to payment'}</button>
               <p className="text-xs text-neutral-500">Your ticket is issued only after our server verifies the payment.</p>
             </div>
           )}

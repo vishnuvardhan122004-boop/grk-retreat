@@ -804,3 +804,44 @@ class CashfreeFailureTests(Base):
             r = c.post("/api/v1/bookings/", {"ticket_type": self.tt.id, "quantity": 1, "accept_terms": True},
                        format="json", HTTP_IDEMPOTENCY_KEY="k1")
         self.assertEqual(r.status_code, 201)
+
+
+@override_settings(PAYMENT_MODE="upi")
+class UPITests(Base):
+    def setUp(self):
+        super().setUp()
+        self.event.upi_id, self.event.upi_payee_name = "grk@upi", "GRK Retreat"
+        self.event.save()
+        self.admin = get_user_model().objects.create_superuser("boss", "b@x.com", "pw-pw-pw-123")
+
+    def test_booking_returns_upi_details(self):
+        d = self.book().json()
+        self.assertEqual(d["upi"]["upi_id"], "grk@upi")
+        self.assertIn("am=", d["upi"]["link"])
+        qr = self.client.get(f"/api/v1/bookings/{d['reference']}/upi-qr.png?token={d['access_token']}")
+        self.assertEqual(qr.status_code, 200)
+        self.assertEqual(Booking.objects.get().payment_method, "upi")
+
+    def _utr(self, d, utr):
+        return self.client.post(f"/api/v1/bookings/{d['reference']}/submit-utr/",
+                                {"access_token": d["access_token"], "utr": utr}, format="json")
+
+    def test_utr_validation_and_uniqueness(self):
+        d = self.book().json()
+        self.assertEqual(self._utr(d, "123").status_code, 400)
+        self.assertEqual(self._utr(d, "123456789012").status_code, 200)
+        d2 = self.book(phone="9876500000", name="B", email="b@example.com").json()
+        r = self._utr(d2, "123456789012")
+        self.assertEqual(r.json()["error"]["code"] if "error" in r.json() else r.status_code, "utr_used" if "error" in r.json() else 400)
+
+    def test_awaiting_then_admin_confirm_issues_tickets(self):
+        d = self.book().json()
+        r = self._utr(d, "123456789012").json()
+        self.assertTrue(r["awaiting_confirmation"])
+        b = Booking.objects.get()
+        self.assertEqual(b.status, "pending")
+        self.assertTrue(b.expires_at > timezone.now() + timedelta(hours=24))
+        self.assertEqual(Ticket.objects.count(), 0)
+        services.admin_confirm(b.reference, "boss")
+        self.assertEqual(Booking.objects.get().status, "paid")
+        self.assertEqual(Ticket.objects.count(), 1)

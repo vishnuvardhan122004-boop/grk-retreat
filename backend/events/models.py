@@ -47,6 +47,8 @@ class Event(models.Model):
     parking_info = models.TextField(blank=True)
     directions = models.TextField(blank=True)
     contact_phone = models.CharField(max_length=40, blank=True)
+    upi_id = models.CharField(max_length=80, blank=True, help_text="Your UPI ID, e.g. name@bank. Used when payment mode is UPI.")
+    upi_payee_name = models.CharField(max_length=80, blank=True, help_text="Name shown in the guest's UPI app.")
     max_tickets_per_person = models.PositiveSmallIntegerField(
         default=10, help_text="Most tickets one mobile number / email can hold in total (paid + unpaid holds). 0 = no limit.")
     contact_email = models.EmailField(blank=True)

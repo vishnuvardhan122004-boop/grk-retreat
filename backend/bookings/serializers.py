@@ -11,6 +11,11 @@ class CreateBookingSerializer(serializers.Serializer):
     accept_terms = serializers.BooleanField()
 
 
+class SubmitUTRSerializer(serializers.Serializer):
+    access_token = serializers.CharField()
+    utr = serializers.CharField(max_length=40)
+
+
 class VerifyPaymentSerializer(serializers.Serializer):
     access_token = serializers.CharField()
     razorpay_order_id = serializers.CharField()
@@ -30,6 +35,7 @@ class TicketSerializer(serializers.ModelSerializer):
 
 
 class BookingSerializer(serializers.ModelSerializer):
+    awaiting_confirmation = serializers.SerializerMethodField()
     ticket_type = serializers.CharField(source="ticket_type.name")
     event = serializers.CharField(source="event.name")
     tickets = serializers.SerializerMethodField()
@@ -40,8 +46,11 @@ class BookingSerializer(serializers.ModelSerializer):
     class Meta:
         model = Booking
         fields = ["reference", "channel", "payment_method", "event", "ticket_type", "quantity", "customer_name", "customer_email",
-                  "subtotal", "tax", "fee", "total", "status", "expires_at", "paid_at", "qr_url", "admitted", "serials",
+                  "subtotal", "tax", "fee", "total", "status", "expires_at", "paid_at", "upi_utr", "awaiting_confirmation", "qr_url", "admitted", "serials",
                   "tickets"]
+
+    def get_awaiting_confirmation(self, obj):
+        return obj.status == Booking.Status.PENDING and bool(obj.upi_utr)
 
     def get_qr_url(self, obj):
         if obj.status != Booking.Status.PAID:

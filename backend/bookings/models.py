@@ -62,6 +62,8 @@ class Booking(models.Model):
     expires_at = models.DateTimeField()
     created_at = models.DateTimeField(auto_now_add=True)
     paid_at = models.DateTimeField(null=True, blank=True)
+    upi_utr = models.CharField(max_length=20, null=True, blank=True, unique=True)
+    upi_submitted_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-created_at"]
