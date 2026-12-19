@@ -1,8 +1,10 @@
 import Section, { Img, Placeholder } from './Section'
 import { isPlaceholder } from '../lib'
+import { FALLBACK_ABOUT } from '../assets'
 
 export default function About({ event }) {
-  const imgs = event.images.filter((i) => i.placement === 'about')
+  const up = event.images.filter((i) => i.placement === 'about')
+  const imgs = up.length ? up : FALLBACK_ABOUT
   return (
     <Section id="about" eyebrow="The night" title="Fire, music and a new year to remember">
       <div className="grid gap-10 md:grid-cols-2 md:items-center">

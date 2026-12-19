@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import Section from './Section'
+import { FALLBACK_GALLERY } from '../assets'
 
 export default function Gallery({ event }) {
-  const imgs = event.images.filter((i) => i.placement === 'gallery')
+  const up = event.images.filter((i) => i.placement === 'gallery')
+  const imgs = up.length ? up : FALLBACK_GALLERY
   const [open, setOpen] = useState(null)
   useEffect(() => {
     if (open === null) return
@@ -21,8 +23,8 @@ export default function Gallery({ event }) {
       {imgs.length === 0 ? <p className="text-neutral-500">Event photographs will appear here.</p> : (
         <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
           {imgs.map((im, i) => (
-            <button key={im.id} onClick={() => setOpen(i)} className={`group overflow-hidden ${i % 5 === 0 ? 'row-span-2' : ''}`} aria-label={`Open image ${i + 1}`}>
-              <img src={im.url} alt={im.alt_text || im.caption} loading="lazy" decoding="async" className="h-full min-h-[160px] w-full object-cover transition duration-700 group-hover:scale-105" />
+            <button key={im.id} onClick={() => setOpen(i)} className={`group overflow-hidden aspect-[4/3]`} aria-label={`Open image ${i + 1}`}>
+              <img src={im.url} alt={im.alt_text || im.caption} loading="lazy" decoding="async" className="h-full w-full object-cover transition duration-700 group-hover:scale-105" />
             </button>
           ))}
         </div>
