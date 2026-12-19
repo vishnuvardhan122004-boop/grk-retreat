@@ -5,31 +5,10 @@ from rest_framework import serializers
 
 from .models import Booking, Ticket
 
-def _name_ok(v):
-    return v[0].isalpha() and all(c.isalpha() or c in " .'-" or unicodedata.category(c) in ("Mn", "Mc") for c in v)
-
-
 class CreateBookingSerializer(serializers.Serializer):
     ticket_type = serializers.IntegerField(min_value=1)
     quantity = serializers.IntegerField(min_value=1, max_value=50)
-    # With guest login enabled the server takes phone/email from the verified account; these are then optional.
-    name = serializers.CharField(max_length=120, trim_whitespace=True, required=False)
-    phone = serializers.CharField(max_length=20, required=False)
-    email = serializers.EmailField(required=False)
     accept_terms = serializers.BooleanField()
-
-    def validate_name(self, v):
-        v = re.sub(r"\s+", " ", v).strip()
-        if len(v) < 2 or not _name_ok(v):
-            raise serializers.ValidationError("Enter your full name using letters only (at least 2).")
-        return v
-
-    def validate_phone(self, v):
-        from accounts.services import normalize_phone, AccountError
-        try:
-            return normalize_phone(re.sub(r"[\s-]", "", v))
-        except AccountError:
-            raise serializers.ValidationError("Enter a valid 10-digit Indian mobile number (starts with 6-9).")
 
 
 class VerifyPaymentSerializer(serializers.Serializer):

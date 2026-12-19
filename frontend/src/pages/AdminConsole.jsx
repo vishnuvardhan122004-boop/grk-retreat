@@ -5,7 +5,7 @@ import { staffApi, staffSession } from '../services/api'
 import { inr } from '../lib'
 import EditSite from '../components/EditSite'
 
-const TABS = ['Overview', 'Bookings', 'Team', 'Activity', 'Edit site']
+const TABS = ['Overview', 'Bookings', 'Guests', 'Team', 'Activity', 'Edit site']
 const ts = (v) => (v ? new Date(v).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '-')
 const badge = { paid: 'text-green-300', pending: 'text-amber-300', expired: 'text-neutral-500', failed: 'text-red-300' }
 
@@ -33,6 +33,7 @@ export default function AdminConsole() {
       </div>
       {tab === 'Overview' && <Overview onAuthFail={logout} />}
       {tab === 'Bookings' && <Bookings />}
+      {tab === 'Guests' && <Guests />}
       {tab === 'Team' && <Team me={session.username} />}
       {tab === 'Activity' && <Activity />}
       {tab === 'Edit site' && <EditSite />}
@@ -197,6 +198,35 @@ function Activity() {
       {s.data && <Table head={['When', 'Action', 'Who', 'Target', 'Details', 'IP']}
         rows={s.data.map((a) => [ts(a.at), <span className="font-mono text-xs">{a.action}</span>, a.actor || '-', a.target || '-', Object.entries(a.detail || {}).map(([k, v]) => `${k}: ${v}`).join(', ') || '-', a.ip || '-'])}
         empty="No activity yet." />}
+    </>
+  )
+}
+
+function Guests() {
+  const [q, setQ] = useState('')
+  const [term, setTerm] = useState('')
+  const s = useLoad(() => staffApi.customers(term), [term])
+  const [msg, setMsg] = useState(null)
+  const reset = async (g) => {
+    if (!window.confirm(`Reset the password for ${g.name} (${g.phone})? Their current password stops working.`)) return
+    try {
+      const r = await staffApi.resetGuestPassword(g.id)
+      setMsg({ ok: true, t: `Temporary password for ${g.name} (${g.phone}): ${r.temporary_password}  — tell the guest; it is shown only once. They must change it after logging in.` })
+      s.reload()
+    } catch (e) { setMsg({ ok: false, t: e.message }) }
+  }
+  return (
+    <>
+      <p className="mb-4 text-sm text-neutral-400">Guests who registered on the website. If someone forgets their password, reset it here and give them the temporary one.</p>
+      <form className="mb-4 flex gap-2" onSubmit={(e) => { e.preventDefault(); setTerm(q.trim()) }}>
+        <input className="input" placeholder="Search name, mobile or email" value={q} onChange={(e) => setQ(e.target.value)} />
+        <button className="btn btn-line">Search</button>
+      </form>
+      {msg && <p role="status" className={`mb-4 break-words text-sm ${msg.ok ? 'text-green-300' : 'text-red-300'}`}>{msg.t}</p>}
+      <State s={s} />
+      {s.data && <Table head={['Name', 'Mobile', 'Email', 'Joined', 'Last login', 'Status', 'Actions']} empty="No guests found."
+        rows={s.data.map((g) => [g.name, g.phone, g.email, ts(g.created_at), ts(g.last_login_at), g.locked ? <span className="text-red-300">locked</span> : 'ok',
+          <button className="text-gold underline" onClick={() => reset(g)}>Reset password</button>])} />}
     </>
   )
 }

@@ -114,7 +114,6 @@ REST_FRAMEWORK = {
         "booking": "10/min",
         "checkin": "120/min",
         "lookup": "20/min",
-        "otp": "10/min",
         "find": "6/min",
         "login": "10/min",
     },
@@ -140,19 +139,6 @@ RAZORPAY_KEY_SECRET = env("RAZORPAY_KEY_SECRET", default="")
 RAZORPAY_WEBHOOK_SECRET = env("RAZORPAY_WEBHOOK_SECRET", default="")
 BOOKING_HOLD_MINUTES = env.int("BOOKING_HOLD_MINUTES", default=15)
 TICKET_SIGNING_SALT = "grk-ticket-qr"
-
-# --- Guest accounts: Google sign-in + SMS phone verification ---
-GOOGLE_CLIENT_ID = env("GOOGLE_CLIENT_ID", default="")
-FAST2SMS_API_KEY = env("FAST2SMS_API_KEY", default="")
-FAST2SMS_ROUTE = env("FAST2SMS_ROUTE", default="q")  # "q" = Quick SMS (no DLT), "dlt" = approved DLT template
-FAST2SMS_SENDER_ID = env("FAST2SMS_SENDER_ID", default="")
-FAST2SMS_MESSAGE_ID = env("FAST2SMS_MESSAGE_ID", default="")
-SMS_BACKEND = env("SMS_BACKEND", default="fast2sms" if FAST2SMS_API_KEY else ("console" if DEBUG else "fast2sms"))
-# Google sign-in is OPTIONAL by default: guests can sign in with Google or simply type their details.
-# Set REQUIRE_CUSTOMER_LOGIN=True to force Google sign-in. The SMS code check applies to Google accounts once
-# an SMS key exists; until then a Google user types their mobile number (stored, not verified).
-REQUIRE_CUSTOMER_LOGIN = env.bool("REQUIRE_CUSTOMER_LOGIN", default=False)
-REQUIRE_PHONE_VERIFICATION = env.bool("REQUIRE_PHONE_VERIFICATION", default=bool(FAST2SMS_API_KEY))
 
 # --- Email (optional): set EMAIL_HOST etc. to send ticket links. Without it, no email is sent. ---
 EMAIL_HOST = env("EMAIL_HOST", default="")

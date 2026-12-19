@@ -80,18 +80,15 @@ run the suite against PostgreSQL and do a Razorpay test-mode end-to-end before l
 - Bookings are remembered on the device ("My tickets"), and `/my-tickets` also finds them by mobile number + email (both must match; rate limited).
 - Optional email of the permanent ticket link: set `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL` and `FRONTEND_URL` on the API. Without `EMAIL_HOST` nothing is sent.
 
-## Guest accounts (Google sign-in + SMS verification)
-Guests sign in with Google, verify their mobile with a 6-digit SMS code, then pay. The server takes the booking
-phone/email from the verified account (never from the request body). Login is enforced only when BOTH
-`GOOGLE_CLIENT_ID` and `FAST2SMS_API_KEY` are set (override with `REQUIRE_CUSTOMER_LOGIN`).
+## Guest accounts (mobile number + password)
+Guests must register (name, mobile, email, password) and log in before booking. The server takes the booking
+name/phone/email from the account, never from the request body. Passwords are stored as salted hashes (never readable),
+min 8 chars and not only digits. Login is rate limited (10/min per IP) and an account locks for 15 min after 5 wrong passwords.
+Changing a password signs out every other device.
 
-| Variable (Railway, service `api`) | Value |
-|---|---|
-| `GOOGLE_CLIENT_ID` | (turns on Google login by itself) OAuth Web client id (`...apps.googleusercontent.com`). Not secret. |
-| `FAST2SMS_API_KEY` | Fast2SMS dev API key (secret). |
-| `FAST2SMS_ROUTE` | `q` (Quick SMS, no DLT, default) or `dlt` (approved template). |
-| `FAST2SMS_SENDER_ID`, `FAST2SMS_MESSAGE_ID` | Only for `dlt`: your approved sender id and template message id (one `{#var#}` for the code). |
+Forgot password: no SMS/email service is used. In `/console` -> Guests, search the guest and press "Reset password";
+a one-time temporary password is shown to the admin, who passes it on. The guest must set their own after logging in.
 
-Endpoints: `GET auth/config/`, `POST auth/google/`, `GET|PATCH auth/me/`, `POST auth/phone/send/`, `POST auth/phone/verify/`,
-`GET me/bookings/` (customer session: `Authorization: Bearer <session>`; staff keep `Token`). Codes expire in 5 min, 5 attempts,
-30 s resend gap, 3 per phone per hour, 6 per account per day (protects the SMS budget).
+Endpoints: `POST auth/register/`, `POST auth/login/`, `GET auth/me/`, `POST auth/password/`, `GET me/bookings/`
+(customer session: `Authorization: Bearer <session>`; staff keep `Token`), admin: `GET admin-api/customers/?q=`,
+`POST admin-api/customers/<id>/reset-password/`. Google/SMS settings are gone; no new env vars are needed.

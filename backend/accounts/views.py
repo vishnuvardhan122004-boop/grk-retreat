@@ -1,4 +1,3 @@
-from django.conf import settings
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
@@ -20,30 +19,37 @@ def err(e):
 
 
 def profile(c):
-    return {"email": c.email, "name": c.name, "picture": c.picture, "phone": c.phone, "phone_verified": c.phone_verified}
+    return {"name": c.name, "phone": c.phone, "email": c.email, "must_change_password": c.must_change_password}
 
 
-def login_required() -> bool:
-    return bool(settings.REQUIRE_CUSTOMER_LOGIN)
+def session_payload(c):
+    return {"session": services.issue_session(c), "customer": profile(c)}
 
 
-class ConfigView(APIView):
-    def get(self, request):
-        return Response({"login_required": login_required(), "google_client_id": settings.GOOGLE_CLIENT_ID,
-                         "google_enabled": bool(settings.GOOGLE_CLIENT_ID),
-                         "phone_verification": bool(settings.REQUIRE_PHONE_VERIFICATION)})
+class RegisterView(APIView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "login"
+
+    def post(self, request):
+        d = request.data
+        try:
+            c = services.register(name=str(d.get("name", "")), phone=str(d.get("phone", "")),
+                                  email=str(d.get("email", "")), password=str(d.get("password", "")), ip=ip_of(request))
+        except services.AccountError as e:
+            return err(e)
+        return Response(session_payload(c), status=201)
 
 
-class GoogleLoginView(APIView):
+class LoginView(APIView):
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "login"
 
     def post(self, request):
         try:
-            cust = services.login_with_google(str(request.data.get("credential", "")), ip=ip_of(request))
+            c = services.login(str(request.data.get("phone", "")), str(request.data.get("password", "")), ip=ip_of(request))
         except services.AccountError as e:
             return err(e)
-        return Response({"session": services.issue_session(cust), "customer": profile(cust)})
+        return Response(session_payload(c))
 
 
 class CustomerView(APIView):
@@ -53,70 +59,39 @@ class CustomerView(APIView):
         return getattr(request.user, "customer", None)
 
 
+def _unauth():
+    return Response({"error": {"code": "unauthenticated", "message": "Please log in."}}, status=401)
+
+
 class MeView(CustomerView):
     def get(self, request):
         c = self._cust(request)
-        if c is None:
-            return Response({"error": {"code": "unauthenticated", "message": "Sign in required."}}, status=401)
-        return Response(profile(c))
-
-    def patch(self, request):
-        c = self._cust(request)
-        if c is None:
-            return Response({"error": {"code": "unauthenticated", "message": "Sign in required."}}, status=401)
-        name = str(request.data.get("name", "")).strip()[:120]
-        if len(name) >= 2:
-            c.name = name
-            c.save(update_fields=["name"])
-        if "phone" in request.data:
-            if settings.REQUIRE_PHONE_VERIFICATION:  # with SMS on, the phone can only be set by verifying a code
-                return Response({"error": {"code": "verify_required", "message": "Verify your number by SMS."}}, status=403)
-            try:
-                c.phone, c.phone_verified_at = services.normalize_phone(str(request.data["phone"])), None
-            except services.AccountError as e:
-                return err(e)
-            c.save(update_fields=["phone", "phone_verified_at"])
-        return Response(profile(c))
+        return Response(profile(c)) if c else _unauth()
 
 
-class SendCodeView(CustomerView):
+class ChangePasswordView(CustomerView):
     throttle_classes = [ScopedRateThrottle]
-    throttle_scope = "otp"
+    throttle_scope = "login"
 
     def post(self, request):
         c = self._cust(request)
         if c is None:
-            return Response({"error": {"code": "unauthenticated", "message": "Sign in required."}}, status=401)
+            return _unauth()
         try:
-            services.send_code(c, str(request.data.get("phone", "")), ip=ip_of(request))
+            services.change_password(c, str(request.data.get("old_password", "")),
+                                     str(request.data.get("new_password", "")), ip=ip_of(request))
         except services.AccountError as e:
             return err(e)
-        return Response({"sent": True})
-
-
-class VerifyCodeView(CustomerView):
-    throttle_classes = [ScopedRateThrottle]
-    throttle_scope = "otp"
-
-    def post(self, request):
-        c = self._cust(request)
-        if c is None:
-            return Response({"error": {"code": "unauthenticated", "message": "Sign in required."}}, status=401)
-        try:
-            c = services.verify_code(c, str(request.data.get("phone", "")), str(request.data.get("code", "")),
-                                     ip=ip_of(request))
-        except services.AccountError as e:
-            return err(e)
-        return Response(profile(c))
+        return Response(session_payload(c))  # fresh session; the old one is now invalid
 
 
 class MyBookingsView(CustomerView):
-    """The signed-in guest's paid bookings. Returns the per-booking access token so the normal ticket page works."""
+    """The logged-in guest's paid bookings. Returns the per-booking access token so the normal ticket page works."""
 
     def get(self, request):
         c = self._cust(request)
         if c is None:
-            return Response({"error": {"code": "unauthenticated", "message": "Sign in required."}}, status=401)
+            return _unauth()
         from bookings.services import serial_range
 
         out = []
@@ -126,3 +101,37 @@ class MyBookingsView(CustomerView):
                         "ticket_type": b.ticket_type.name, "quantity": b.quantity,
                         "serials": serial_range(list(b.tickets.all())), "paid_at": b.paid_at})
         return Response(out)
+
+
+# ---- Admin console (superusers only): find a guest and issue a temporary password ----
+from bookings.views import IsSuperUser, client_ip  # noqa: E402
+
+
+class AdminCustomersView(APIView):
+    permission_classes = [IsSuperUser]
+
+    def get(self, request):
+        from django.db.models import Q
+
+        from .models import Customer
+
+        q = str(request.query_params.get("q", "")).strip()
+        qs = Customer.objects.order_by("-created_at")
+        if q:
+            qs = qs.filter(Q(phone__icontains=q) | Q(name__icontains=q) | Q(email__icontains=q))
+        return Response([{"id": c.id, "name": c.name, "phone": c.phone, "email": c.email, "created_at": c.created_at,
+                          "last_login_at": c.last_login_at, "locked": bool(c.locked_until and c.locked_until > __import__("django").utils.timezone.now())}
+                         for c in qs[:50]])
+
+
+class AdminCustomerResetView(APIView):
+    permission_classes = [IsSuperUser]
+
+    def post(self, request, pk):
+        from .models import Customer
+
+        c = Customer.objects.filter(pk=pk).first()
+        if c is None:
+            return Response({"error": {"code": "not_found", "message": "Guest not found."}}, status=404)
+        temp = services.admin_reset_password(c, actor=request.user.username, ip=client_ip(request))
+        return Response({"temporary_password": temp, "phone": c.phone})

@@ -4,15 +4,13 @@ import { ArrowLeft, Minus, Plus } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import { ErrorState, Loading } from '../components/Status'
 import { useEvent } from '../hooks/useEvent'
-import { api } from '../services/api'
+import AuthForm from '../components/AuthForm'
+import { useGuest } from '../hooks/useGuest'
+import { api, guestApi } from '../services/api'
 import { openCheckout } from '../services/razorpay'
 import { inr, isPlaceholder } from '../lib'
 
-const STEPS = ['Ticket', 'Quantity', 'Your details', 'Summary', 'Terms', 'Payment']
-const PHONE = /^[6-9][0-9]{9}$/
-const NAME = /^\p{L}[\p{L}\p{M} .'-]*$/u
-const tenDigits = (v) => { const d = v.replace(/\D/g, ''); return d.length === 12 && d.startsWith('91') ? d.slice(2) : d.length === 11 && d.startsWith('0') ? d.slice(1) : d }
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const STEPS = ['Ticket', 'Quantity', 'Your account', 'Summary', 'Terms', 'Payment']
 
 export default function Booking() {
   const { event, loading, error, reload, preview } = useEvent()
@@ -21,8 +19,8 @@ export default function Booking() {
   const [step, setStep] = useState(0)
   const [ticketId, setTicketId] = useState(Number(params.get('ticket')) || null)
   const [qty, setQty] = useState(1)
-  const [form, setForm] = useState({ name: '', phone: '', email: '' })
-  const [touched, setTouched] = useState(false)
+  const guest = useGuest()
+  const form = guest?.customer || { name: '', phone: '', email: '' }
   const [accepted, setAccepted] = useState(false)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState(null)
@@ -43,15 +41,8 @@ export default function Booking() {
   if (error) return (<><Navbar /><ErrorState message={error} onRetry={reload} /></>)
 
   const maxQty = ticket ? Math.min(ticket.max_per_booking, ticket.available) : 1
-  const errs = {
-    name: (form.name.trim().length < 2 || !NAME.test(form.name.trim())) && 'Enter your full name — letters only, at least 2 characters',
-    phone: !PHONE.test(tenDigits(form.phone)) && 'Enter a valid 10-digit mobile number starting with 6–9',
-    email: !EMAIL.test(form.email.trim()) && 'Enter a valid email address',
-  }
-  const detailsOk = !errs.name && !errs.phone && !errs.email
-
   const next = () => {
-    if (step === 2 && !detailsOk) return setTouched(true)
+    if (step === 2 && !guest) return
     setMsg(null)
     setStep((s) => s + 1)
   }
@@ -69,7 +60,7 @@ export default function Booking() {
         idemRef = fresh
       }
       if (!b) {
-        const body = { ticket_type: ticket.id, quantity: qty, accept_terms: accepted, ...form, name: form.name.trim().replace(/\s+/g, ' '), phone: tenDigits(form.phone), email: form.email.trim() }
+        const body = { ticket_type: ticket.id, quantity: qty, accept_terms: accepted }
         b = await api.createBooking(body, idemRef)
         setBooking(b)
       }
@@ -134,19 +125,19 @@ export default function Booking() {
             </div>
           )}
 
-          {step === 2 && (
-            <form className="space-y-5" noValidate onSubmit={(e) => { e.preventDefault(); next() }}>
-              {[['name', 'Full name', 'text', 'name'], ['phone', 'Mobile number', 'tel', 'tel'], ['email', 'Email address', 'email', 'email']].map(([k, label, type, ac]) => (
-                <div key={k}>
-                  <label htmlFor={k} className="mb-2 block text-sm text-neutral-400">{label}</label>
-                  <input id={k} className="input" type={type} autoComplete={ac} inputMode={k === 'phone' ? 'numeric' : undefined} maxLength={k === 'phone' ? 15 : k === 'name' ? 60 : 100} value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })}
-                    aria-invalid={touched && !!errs[k]} aria-describedby={`${k}-err`} />
-                  {touched && errs[k] && <p id={`${k}-err`} className="mt-1 text-sm text-red-400">{errs[k]}</p>}
-                </div>
-              ))}
-              <p className="text-sm text-neutral-500">Your ticket and booking confirmation will be tied to these details.</p>
-            </form>
-          )}
+          {step === 2 && (guest ? (
+            <div className="space-y-4 border border-white/15 p-6">
+              <p className="text-neutral-300">Booking as <strong className="text-white">{form.name}</strong></p>
+              <p className="text-sm text-neutral-400">{form.phone} · {form.email}</p>
+              <p className="text-sm text-neutral-500">Your tickets are saved to this account. Find them anytime under My tickets.</p>
+              <button className="text-sm text-gold underline" onClick={() => guestApi.logout()}>Not you? Log out</button>
+            </div>
+          ) : (
+            <div>
+              <p className="mb-4 text-sm text-neutral-400">Log in or create a free account to book. Your tickets will be saved to it.</p>
+              <AuthForm onDone={() => setStep(3)} />
+            </div>
+          ))}
 
           {step === 3 && est && (
             <dl className="space-y-3 border border-white/15 p-6">
@@ -184,7 +175,7 @@ export default function Booking() {
 
         <div className="mt-10 flex items-center justify-between">
           {step > 0 && step < 5 || (step === 5 && !booking) ? <button className="flex items-center gap-2 text-neutral-400 hover:text-white" onClick={() => setStep(step - 1)}><ArrowLeft size={18} />Back</button> : <span />}
-          {step < 5 && <button className="btn btn-gold" disabled={(step === 0 && !ticket) || (step === 4 && !accepted)} onClick={next}>Continue</button>}
+          {step < 5 && <button className="btn btn-gold" disabled={(step === 0 && !ticket) || (step === 2 && !guest) || (step === 4 && !accepted)} onClick={next}>Continue</button>}
         </div>
       </main>
     </>

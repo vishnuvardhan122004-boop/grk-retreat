@@ -20,7 +20,6 @@ from events.models import Event, TicketType
 from . import gateway, services
 from .auth import token_expired, is_counter, IsSeller
 from accounts.auth import CustomerAuthentication
-from accounts.views import login_required
 from .models import AuditLog, Booking, Payment, Ticket, WebhookEvent
 from .serializers import BookingSerializer, CreateBookingSerializer, VerifyPaymentSerializer
 
@@ -55,20 +54,10 @@ class CreateBookingView(APIView):
         s.is_valid(raise_exception=True)
         d = s.validated_data
         cust = getattr(request.user, "customer", None)
-        if cust is not None:
-            # Signed in with Google: identity comes from the account, never from the request body.
-            if settings.REQUIRE_PHONE_VERIFICATION and not cust.phone_verified:
-                return err("Please verify your mobile number first.", "phone_not_verified", 403)
-            if not cust.phone:
-                return err("Please add your mobile number.", "phone_missing", 400)
-            name = d.get("name") or cust.name or cust.email.split("@")[0]
-            phone, email = cust.phone, cust.email
-        elif login_required():
-            return err("Please sign in with Google to book.", "login_required", 401)
-        else:
-            if not all(d.get(k) for k in ("name", "phone", "email")):
-                return err("Name, mobile number and email are required.", "missing_details")
-            name, phone, email = d["name"], d["phone"], d["email"]
+        if cust is None:
+            return err("Please log in or create an account to book.", "login_required", 401)
+        # Identity always comes from the account, never from the request body.
+        name, phone, email = cust.name, cust.phone, cust.email
         try:
             booking, payment = services.create_booking(
                 ticket_type_id=d["ticket_type"], quantity=d["quantity"], name=name, phone=phone,

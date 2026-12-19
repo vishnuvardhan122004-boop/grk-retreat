@@ -19,7 +19,7 @@ class Boundary extends React.Component {
 }
 
 // Old versions kept tickets and Google sign-ins on the device; clear them so nothing stale is shown.
-try { localStorage.removeItem('grk_my_bookings'); localStorage.removeItem('grk_customer') } catch { /* ignore */ }
+try { localStorage.removeItem('grk_my_bookings'); localStorage.removeItem('grk_customer_old') } catch { /* ignore */ }
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>
