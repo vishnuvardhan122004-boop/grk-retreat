@@ -20,7 +20,7 @@ export default function Hero({ event }) {
       <div className="absolute inset-0 bg-gradient-to-br from-ash via-ink to-ink" aria-hidden />
       {slides.map((s, i) => (
         <img key={s.id} src={s.url} alt={s.alt_text || event.name} fetchPriority={i === 0 ? 'high' : 'low'}
-          style={{ objectPosition: /photo-dj/.test(s.url) ? '50% 68%' : undefined }} className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-1000 ${i === idx ? 'opacity-95' : 'opacity-0'}`} />
+          style={{ objectPosition: /hero-party/.test(s.url) ? '70% 50%' : undefined }} className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-1000 ${i === idx ? 'opacity-95' : 'opacity-0'}`} />
       ))}
       <div className="absolute inset-0 bg-gradient-to-t from-ink via-ink/75 to-ink/45" aria-hidden />
       <div className="relative mx-auto w-full max-w-6xl px-5">
