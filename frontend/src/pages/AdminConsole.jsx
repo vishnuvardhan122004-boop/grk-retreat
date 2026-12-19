@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Download, LogOut, RefreshCw } from 'lucide-react'
+import { Bell, Download, LogOut, RefreshCw } from 'lucide-react'
 import StaffLogin from '../components/StaffLogin'
 import { staffApi, staffSession } from '../services/api'
 import { inr } from '../lib'
@@ -7,11 +7,13 @@ import EditSite from '../components/EditSite'
 
 const TABS = ['Overview', 'Bookings', 'Guests', 'Team', 'Activity', 'Edit site']
 const ts = (v) => (v ? new Date(v).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '-')
-const badge = { paid: 'text-green-300', pending: 'text-amber-300', expired: 'text-neutral-500', failed: 'text-red-300' }
+const badge = { paid: 'text-green-300', pending: 'text-amber-300', expired: 'text-neutral-500', failed: 'text-red-300', cancelled: 'text-red-400' }
 
 export default function AdminConsole() {
   const [session, setSession] = useState(staffSession.get())
   const [tab, setTab] = useState('Overview')
+  const [filter, setFilter] = useState('')
+  const go = (t, f = '') => { setFilter(f); setTab(t) }
   const logout = () => { staffSession.clear(); setSession(null) }
   if (!session) return <StaffLogin title="Admin console" onDone={setSession} />
   if (!session.is_superuser) return (
@@ -28,16 +30,55 @@ export default function AdminConsole() {
           <button onClick={logout} className="flex items-center gap-1 hover:text-white"><LogOut size={16} />Sign out</button>
         </div>
       </div>
+      <AlertBar go={go} onAuthFail={logout} />
       <div className="mb-6 flex gap-1 border-b border-white/10" role="tablist">
         {TABS.map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`min-h-[44px] px-5 text-sm ${tab === t ? 'border-b-2 border-gold text-gold' : 'text-neutral-400'}`}>{t}</button>)}
       </div>
       {tab === 'Overview' && <Overview onAuthFail={logout} />}
-      {tab === 'Bookings' && <Bookings />}
+      {tab === 'Bookings' && <Bookings key={filter} initialStatus={filter} />}
       {tab === 'Guests' && <Guests />}
       {tab === 'Team' && <Team me={session.username} />}
       {tab === 'Activity' && <Activity />}
       {tab === 'Edit site' && <EditSite />}
     </main>
+  )
+}
+
+// Things that need the organiser's attention, shown on every tab. Refreshes every minute.
+function AlertBar({ go, onAuthFail }) {
+  const [alerts, setAlerts] = useState(null)
+  const [open, setOpen] = useState(true)
+  const [all, setAll] = useState(false)
+  useEffect(() => {
+    let live = true
+    const load = () => staffApi.dashboard().then((d) => live && setAlerts(d.alerts || [])).catch((e) => { if (e.status === 401) onAuthFail() })
+    load()
+    const t = setInterval(load, 60000)
+    window.addEventListener('grk-admin-changed', load)  // refresh right after a confirm / cancel / edit
+    return () => { live = false; clearInterval(t); window.removeEventListener('grk-admin-changed', load) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  if (!alerts || alerts.length === 0) return alerts ? <p className="mb-4 text-sm text-green-300">Nothing needs your attention right now.</p> : null
+  const tone = { red: 'border-red-400/50 bg-red-950/30 text-red-100', amber: 'border-amber-400/40 bg-amber-950/20 text-amber-100', info: 'border-white/15 bg-coal text-neutral-300' }
+  const urgent = alerts.filter((a) => a.level === 'red').length
+  return (
+    <section className="mb-5" aria-label="Alerts">
+      <button className="mb-2 flex items-center gap-2 text-sm text-neutral-300" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <Bell size={16} className={urgent ? 'text-red-300' : 'text-amber-300'} />
+        {alerts.length} alert{alerts.length === 1 ? '' : 's'}{urgent ? ` · ${urgent} urgent` : ''} <span className="text-neutral-500">({open ? 'hide' : 'show'})</span>
+      </button>
+      {open && (
+        <ul className="space-y-2">
+          {(all ? alerts : alerts.slice(0, 3)).map((a, i) => (
+            <li key={i} className={`flex flex-wrap items-center justify-between gap-2 border p-3 text-sm ${tone[a.level] || tone.info}`}>
+              <span>{a.text}</span>
+              {a.tab && <button className="underline" onClick={() => go(a.tab, a.filter || '')}>Open {a.tab}</button>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {open && alerts.length > 3 && <button className="mt-2 text-sm text-neutral-400 underline" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${alerts.length}`}</button>}
+    </section>
   )
 }
 
@@ -101,9 +142,9 @@ function Table({ head, rows, empty = 'Nothing yet.' }) {
   )
 }
 
-function Bookings() {
+function Bookings({ initialStatus = '' }) {
   const [q, setQ] = useState('')
-  const [status, setStatus] = useState('')
+  const [status, setStatus] = useState(initialStatus)
   const [page, setPage] = useState(1)
   const [term, setTerm] = useState('')
   useEffect(() => { const t = setTimeout(() => { setTerm(q); setPage(1) }, 350); return () => clearTimeout(t) }, [q])

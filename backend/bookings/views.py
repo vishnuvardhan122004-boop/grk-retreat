@@ -362,6 +362,93 @@ class IsSuperUser(IsAdminUser):
         return bool(request.user and request.user.is_active and request.user.is_superuser)
 
 
+def build_alerts():
+    """Things the organiser should look at, most urgent first. Each: level (red/amber/info), text, tab to open."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    now = timezone.now()
+    out = []
+
+    def add(level, text, tab=None, filter=None):
+        out.append({"level": level, "text": text, "tab": tab, "filter": filter})
+
+    # UPI payments waiting for the organiser to check the bank and confirm
+    waiting = Booking.objects.filter(status=Booking.Status.PENDING, upi_utr__isnull=False)
+    n = waiting.count()
+    if n:
+        oldest = waiting.order_by("upi_submitted_at").first().upi_submitted_at
+        age = int((now - oldest).total_seconds() // 3600) if oldest else 0
+        add("red", f"{n} UPI payment{'s' if n != 1 else ''} waiting for you to confirm"
+                   f"{f' (oldest {age}h ago)' if age >= 1 else ''}. Check your bank, then press Confirm.", "Bookings", "pending")
+    lapsing = waiting.filter(expires_at__lte=now + timedelta(hours=6), expires_at__gt=now).count()
+    if lapsing:
+        add("red", f"{lapsing} UPI booking{'s' if lapsing != 1 else ''} will expire within 6 hours. Confirm or the seats are released.", "Bookings", "pending")
+    # A guest who paid by UPI after the hold expired still has a UTR on an expired booking
+    late = Booking.objects.filter(status=Booking.Status.EXPIRED, upi_utr__isnull=False).count()
+    if late:
+        add("amber", f"{late} expired booking{'s' if late != 1 else ''} have a UPI transaction ID. If the money arrived, confirm them.", "Bookings", "expired")
+
+    recent_failed = Payment.objects.filter(status=Payment.Status.FAILED, updated_at__gte=now - timedelta(hours=24)).count()
+    if recent_failed:
+        add("amber", f"{recent_failed} failed online payment{'s' if recent_failed != 1 else ''} in the last 24 hours.", "Activity")
+
+    # Stock
+    for t in TicketType.objects.filter(is_active=True):
+        left = t.available()
+        low = max(5, round(t.total_inventory * 0.1))
+        if t.total_inventory and left == 0:
+            add("red", f"{t.name}: sold out online.", "Edit site")
+        elif t.total_inventory and left <= low:
+            add("amber", f"{t.name}: only {left} left online.", "Edit site")
+        if t.offline_inventory:
+            ol = t.offline_available()
+            if ol == 0:
+                add("amber", f"{t.name}: counter stock is finished.", "Edit site")
+            elif ol <= 5:
+                add("amber", f"{t.name}: only {ol} counter ticket{'s' if ol != 1 else ''} left.", "Edit site")
+
+    # Settings
+    ev = Event.objects.filter(is_published=True).first() or Event.objects.first()
+    if ev is None:
+        add("red", "No event exists yet.", "Edit site")
+        return out
+    if not ev.is_published:
+        add("red", "The event is not published, so guests cannot see or book it.", "Edit site")
+    if not TicketType.objects.filter(event=ev, is_active=True).exists():
+        add("red", "No active ticket type. Guests cannot book.", "Edit site")
+    mode = settings.PAYMENT_MODE
+    if mode == "upi" and not services.upi_account(ev)[0]:
+        add("red", "Payment mode is UPI but no UPI ID is set. Guests cannot pay.", "Edit site")
+    if mode in ("checkout", "link") and not (settings.RAZORPAY_KEY_ID and settings.RAZORPAY_KEY_SECRET):
+        add("red", "Razorpay keys are missing, so online payment will fail.")
+    if mode == "cashfree" and not (settings.CASHFREE_APP_ID and settings.CASHFREE_SECRET_KEY):
+        add("red", "Cashfree keys are missing, so online payment will fail.")
+    if mode == "cashfree" and settings.CASHFREE_ENV != "production":
+        add("amber", "Cashfree is in test (sandbox) mode. Real payments will not work.")
+    if mode in ("checkout", "link") and settings.RAZORPAY_KEY_ID.startswith("rzp_test"):
+        add("amber", "Razorpay is using test keys. Real payments will not work.")
+    for field, label in [("contact_phone", "contact phone"), ("contact_email", "contact email"), ("venue_address", "venue address"),
+                         ("map_embed_url", "map"), ("instagram_url", "Instagram link")]:
+        v = getattr(ev, field) or ""
+        if not v.strip() or "PLACEHOLDER" in v.upper():
+            add("amber", f"The {label} is empty, so it is missing from the website.", "Edit site")
+    if ev.tax_percent and ev.tax_percent > 0:
+        add("info", f"An extra charge of {ev.tax_percent}% is added at checkout. Set it to 0 if the price should be final.", "Edit site")
+    if not ev.faqs.exclude(answer="").exclude(answer__icontains="PLACEHOLDER").exists():
+        add("info", "FAQ answers are not filled in.", "Edit site")
+    if not settings.DEBUG and not services_has_staff():
+        add("amber", "No gate scanner or counter account exists yet.", "Team")
+    return out
+
+
+def services_has_staff():
+    from django.contrib.auth import get_user_model
+
+    return get_user_model().objects.filter(is_active=True, is_superuser=False).exists()
+
+
 class DashboardView(APIView):
     permission_classes = [IsSuperUser]
 
@@ -390,6 +477,7 @@ class DashboardView(APIView):
             "checkins": tickets,
             "by_channel": list(paid.values("channel", "payment_method").annotate(
                 tickets=Sum("quantity"), revenue=Sum("total"))),
+            "alerts": build_alerts(),
         })
 
 
