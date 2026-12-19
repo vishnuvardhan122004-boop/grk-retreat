@@ -825,3 +825,16 @@ class AdminBookingActionTests(ContentAdminTests):
         Booking.objects.get(reference=ref).tickets.update(status="checked_in")
         self.assertEqual(self.act(ref, "cancel").status_code, 400)
         self.assertEqual(self.act("NOPE", "cancel").status_code, 404)
+
+
+class AdminLoginLimitTests(Base):
+    def test_admin_login_is_rate_limited(self):
+        from django.core.cache import cache
+        from django.http import HttpResponse
+        from django.test import RequestFactory
+        from config.health import AdminLoginLimitMiddleware
+        cache.clear()
+        mw = AdminLoginLimitMiddleware(lambda r: HttpResponse("ok"))
+        codes = [mw(RequestFactory().post("/admin/login/")).status_code for _ in range(12)]
+        self.assertEqual((codes[0], codes[-1]), (200, 429))
+        cache.clear()

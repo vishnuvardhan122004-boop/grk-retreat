@@ -66,6 +66,7 @@ run the suite against PostgreSQL and do a Razorpay test-mode end-to-end before l
 ## Railway + Vercel (current setup)
 - Railway service `api` (root `/backend`, Dockerfile) + Postgres + volume at `/data` for uploaded images.
 - Set `DJANGO_SUPERUSER_USERNAME`, `DJANGO_SUPERUSER_EMAIL`, `DJANGO_SUPERUSER_PASSWORD` in Railway variables to create the admin login on deploy (ignored if it already exists).
+- Optional: set `DJANGO_ADMIN_URL` (e.g. `ops-9f3k2/`) to move the Django admin login off the guessable `/admin/`. The login form is also limited to 10 attempts per IP per 15 minutes.
 - Vercel: import the repo, Root Directory `frontend`, env `VITE_API_BASE_URL=https://<railway-domain>`. Then add the Vercel URL to `CORS_ALLOWED_ORIGINS` on Railway.
 
 ## Gate staff & admin console (frontend routes)

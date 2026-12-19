@@ -25,6 +25,11 @@ export default function Staff() {
     try {
       const info = await staffApi.lookup(code.trim())
       setCount(Math.max(info.remaining, 0) || 0)
+      if (info.guests === 1 && info.remaining === 1) {  // single guest: admit in one step
+        const r = await staffApi.checkIn(code.trim(), 1)
+        setDone(r)
+        return
+      }
       setResult({ code: code.trim(), info })
     } catch (e) {
       if (e.status === 401) return logout()

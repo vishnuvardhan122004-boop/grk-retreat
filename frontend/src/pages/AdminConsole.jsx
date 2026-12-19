@@ -87,7 +87,7 @@ function Table({ head, rows, empty = 'Nothing yet.' }) {
   return (
     <div className="overflow-x-auto border border-white/10">
       <table className="w-full min-w-[480px] text-left text-sm">
-        <thead className="bg-coal text-xs uppercase tracking-wider text-neutral-500"><tr>{head.map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}</tr></thead>
+        <thead className="bg-coal text-xs uppercase tracking-wider text-neutral-500"><tr>{head.map((h, hi) => <th key={hi} className="px-4 py-3 font-medium">{h}</th>)}</tr></thead>
         <tbody className="divide-y divide-white/5">
           {rows.length === 0 ? <tr><td className="px-4 py-6 text-neutral-500" colSpan={head.length}>{empty}</td></tr>
             : rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className="px-4 py-3 text-neutral-300">{c}</td>)}</tr>)}
@@ -105,8 +105,33 @@ function Bookings() {
   useEffect(() => { const t = setTimeout(() => { setTerm(q); setPage(1) }, 350); return () => clearTimeout(t) }, [q])
   const s = useLoad(() => staffApi.bookings({ q: term, status, page }), [term, status, page])
   const d = s.data
+  const [sel, setSel] = useState([])
+  const [bulkBusy, setBulkBusy] = useState(false)
+  useEffect(() => { setSel([]) }, [term, status, page])
+  const cancellable = (d?.results || []).filter((b) => b.status !== 'cancelled')
+  const toggle = (ref) => setSel((x) => (x.includes(ref) ? x.filter((r) => r !== ref) : [...x, ref]))
+  const bulkCancel = async () => {
+    if (!window.confirm(`Cancel ${sel.length} selected booking(s)? QR codes stop working and seats go back on sale. Refunds must be done in Razorpay.`)) return
+    setBulkBusy(true)
+    const failed = []
+    for (const ref of sel) {
+      try { await staffApi.bookingAction(ref, 'cancel') } catch (e) { failed.push(`${ref}: ${e.message}`) }
+    }
+    setBulkBusy(false); setSel([])
+    if (failed.length) window.alert(`Could not cancel:\n${failed.join('\n')}`)
+    s.reload()
+  }
   return (
     <>
+      {sel.length > 0 && (
+        <div className="mb-3 flex items-center justify-between border border-red-400/40 bg-red-950/30 p-3 text-sm">
+          <span>{sel.length} selected</span>
+          <span className="flex gap-3">
+            <button className="underline" onClick={() => setSel([])}>Clear</button>
+            <button disabled={bulkBusy} className="btn btn-line !min-h-[36px] !px-4 text-red-300" onClick={bulkCancel}>{bulkBusy ? 'Cancelling…' : 'Cancel selected'}</button>
+          </span>
+        </div>
+      )}
       <div className="mb-4 flex flex-col gap-3 sm:flex-row">
         <input className="input" placeholder="Search name, phone, email, reference or serial (A12)" value={q} onChange={(e) => setQ(e.target.value)} />
         <select className="input sm:w-48" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1) }} aria-label="Status filter">
@@ -117,8 +142,8 @@ function Bookings() {
       <State s={s} />
       {d && (
         <>
-          <Table head={['Serials', 'Reference', 'Guest', 'Phone', 'Ticket', 'Total', 'Status', 'In', 'Booked', 'Actions']}
-            rows={d.results.map((b) => [<span className="font-mono text-gold">{b.serials || '-'}</span>, <span className="font-mono">{b.reference}</span>, <>{b.name}<br /><span className="text-xs text-neutral-500">{b.email}</span></>, b.phone, `${b.quantity} × ${b.ticket_type}`, inr(b.total), <span className={badge[b.status]}>{b.status}</span>, `${b.admitted}/${b.guests}`, ts(b.created_at), <Actions b={b} onDone={s.reload || (() => setPage((p) => p))} />])}
+          <Table head={[<input type="checkbox" aria-label="Select all" checked={cancellable.length > 0 && sel.length === cancellable.length} onChange={(e) => setSel(e.target.checked ? cancellable.map((b) => b.reference) : [])} />, 'Serials', 'Reference', 'Guest', 'Phone', 'Ticket', 'Total', 'Status', 'In', 'Booked', 'Actions']}
+            rows={d.results.map((b) => [b.status === 'cancelled' ? '' : <input type="checkbox" aria-label={`Select ${b.reference}`} checked={sel.includes(b.reference)} onChange={() => toggle(b.reference)} />, <span className="font-mono text-gold">{b.serials || '-'}</span>, <span className="font-mono">{b.reference}</span>, <>{b.name}<br /><span className="text-xs text-neutral-500">{b.email}</span></>, b.phone, `${b.quantity} × ${b.ticket_type}`, inr(b.total), <span className={badge[b.status]}>{b.status}</span>, `${b.admitted}/${b.guests}`, ts(b.created_at), <Actions b={b} onDone={s.reload} />])}
             empty="No bookings match." />
           <div className="mt-4 flex items-center justify-between text-sm text-neutral-400">
             <span>{d.count} booking{d.count === 1 ? '' : 's'}</span>

@@ -14,6 +14,7 @@ env = environ.Env(
 environ.Env.read_env(BASE_DIR / ".env")
 
 DEBUG = env("DJANGO_DEBUG")
+ADMIN_URL = env("DJANGO_ADMIN_URL", default="admin/").strip("/") + "/"  # set a secret path in production to hide the login
 SECRET_KEY = env("DJANGO_SECRET_KEY", default="insecure-dev-key-change-me" if DEBUG else None)
 ALLOWED_HOSTS = env("DJANGO_ALLOWED_HOSTS")
 
@@ -35,6 +36,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "config.health.HealthCheckMiddleware",
+    "config.health.AdminLoginLimitMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "corsheaders.middleware.CorsMiddleware",
