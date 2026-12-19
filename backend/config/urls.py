@@ -43,6 +43,7 @@ api = [
     path("bookings/<str:reference>/verify-payment/", b.VerifyPaymentView.as_view()),
     path("tickets/<str:ticket_id>/qr.png", b.TicketQRView.as_view()),
     path("payments/razorpay/webhook/", b.razorpay_webhook),
+    path("payments/cashfree/webhook/", b.cashfree_webhook),
     path("auth/token/", b.StaffTokenView.as_view()),
     path("checkin/", b.CheckInView.as_view()),
     path("checkin/lookup/", b.CheckInLookupView.as_view()),

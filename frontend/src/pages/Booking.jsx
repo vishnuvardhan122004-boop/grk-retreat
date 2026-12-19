@@ -8,6 +8,7 @@ import AuthForm from '../components/AuthForm'
 import { useGuest } from '../hooks/useGuest'
 import { api, guestApi } from '../services/api'
 import { openCheckout } from '../services/razorpay'
+import { openCashfree } from '../services/cashfree'
 import { inr, isPlaceholder } from '../lib'
 
 const STEPS = ['Ticket', 'Quantity', 'Your account', 'Summary', 'Terms', 'Payment']
@@ -63,6 +64,10 @@ export default function Booking() {
         const body = { ticket_type: ticket.id, quantity: qty, accept_terms: accepted }
         b = await api.createBooking(body, idemRef)
         setBooking(b)
+      }
+      if (b.cashfree) { // Cashfree hosted checkout; it sends the guest back to the ticket page
+        await openCashfree(b.cashfree.payment_session_id, b.cashfree.mode)
+        return
       }
       if (b.payment_url) { // hosted Razorpay payment page; it sends the guest back to the ticket page
         window.location.href = b.payment_url

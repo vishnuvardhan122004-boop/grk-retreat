@@ -741,3 +741,50 @@ class PaymentLinkTests(Base):
                                    "payments": [{"payment_id": "pay_L2"}]}
         r = self.client.get(f"/api/v1/bookings/{d['reference']}/?token={d['access_token']}")
         self.assertEqual(r.json()["status"], "paid")
+
+
+@override_settings(PAYMENT_MODE="cashfree", FRONTEND_URL="https://grk.example", CASHFREE_SECRET_KEY="cf_secret",
+                   CASHFREE_APP_ID="app", CASHFREE_ENV="sandbox")
+class CashfreeTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.create = mock.patch("bookings.gateway.cashfree_create_order", side_effect=lambda oid, *a, **k: {
+            "order_id": oid, "payment_session_id": "sess_1"}).start()
+        self.fetch = mock.patch("bookings.gateway.cashfree_fetch_order").start()
+        self.pays = mock.patch("bookings.gateway.cashfree_order_payments", return_value=[
+            {"payment_status": "SUCCESS", "cf_payment_id": 777}]).start()
+
+    def test_booking_returns_session(self):
+        d = self.book().json()
+        self.assertEqual(d["cashfree"], {"payment_session_id": "sess_1", "mode": "sandbox"})
+        self.assertTrue(d["razorpay"]["order_id"].startswith("cf_"))
+
+    def test_return_page_confirms_paid_order(self):
+        d = self.book().json()
+        self.fetch.return_value = {"order_status": "PAID", "order_amount": d["razorpay"]["amount_paise"] / 100}
+        r = self.client.get(f"/api/v1/bookings/{d['reference']}/?token={d['access_token']}")
+        self.assertEqual(r.json()["status"], "paid")
+
+    def test_unpaid_order_stays_pending(self):
+        d = self.book().json()
+        self.fetch.return_value = {"order_status": "ACTIVE", "order_amount": d["razorpay"]["amount_paise"] / 100}
+        r = self.client.get(f"/api/v1/bookings/{d['reference']}/?token={d['access_token']}")
+        self.assertEqual(r.json()["status"], "pending")
+
+    def _hook(self, order_id, secret="cf_secret"):
+        import base64
+        body = json.dumps({"type": "PAYMENT_SUCCESS_WEBHOOK", "data": {"order": {"order_id": order_id}}}).encode()
+        ts = "1700000000"
+        sg = base64.b64encode(hmac.new(secret.encode(), ts.encode() + body, hashlib.sha256).digest()).decode()
+        return self.client.post("/api/v1/payments/cashfree/webhook/", data=body, content_type="application/json",
+                                HTTP_X_WEBHOOK_SIGNATURE=sg, HTTP_X_WEBHOOK_TIMESTAMP=ts)
+
+    def test_webhook_confirms_after_refetch(self):
+        d = self.book().json()
+        self.fetch.return_value = {"order_status": "PAID", "order_amount": d["razorpay"]["amount_paise"] / 100}
+        self.assertEqual(self._hook(d["razorpay"]["order_id"]).status_code, 200)
+        self.assertEqual(Booking.objects.get().status, "paid")
+
+    def test_webhook_bad_signature(self):
+        d = self.book().json()
+        self.assertEqual(self._hook(d["razorpay"]["order_id"], secret="x").status_code, 400)

@@ -48,3 +48,52 @@ def create_payment_link(amount_paise: int, reference: str, description: str, cal
 
 def fetch_payment_link(link_id: str) -> dict:
     return _client().payment_link.fetch(link_id)
+
+
+# ---- Cashfree (hosted checkout). Order ids we send are "cf_<booking reference>". ----
+def _cf_base() -> str:
+    return "https://api.cashfree.com/pg" if settings.CASHFREE_ENV == "production" else "https://sandbox.cashfree.com/pg"
+
+
+def _cf_headers() -> dict:
+    return {"x-client-id": settings.CASHFREE_APP_ID, "x-client-secret": settings.CASHFREE_SECRET_KEY,
+            "x-api-version": "2023-08-01", "Content-Type": "application/json"}
+
+
+def cashfree_create_order(order_id: str, amount_paise: int, customer_id: str, name: str, email: str,
+                          phone: str, return_url: str, notify_url: str) -> dict:
+    import requests
+
+    details = {"customer_id": customer_id, "customer_phone": phone, "customer_name": name}
+    if email:
+        details["customer_email"] = email
+    body = {"order_id": order_id, "order_amount": amount_paise / 100, "order_currency": "INR",
+            "customer_details": details, "order_meta": {"return_url": return_url, "notify_url": notify_url}}
+    r = requests.post(f"{_cf_base()}/orders", json=body, headers=_cf_headers(), timeout=15)
+    r.raise_for_status()
+    return r.json()
+
+
+def cashfree_fetch_order(order_id: str) -> dict:
+    import requests
+
+    r = requests.get(f"{_cf_base()}/orders/{order_id}", headers=_cf_headers(), timeout=15)
+    r.raise_for_status()
+    return r.json()
+
+
+def cashfree_order_payments(order_id: str) -> list:
+    import requests
+
+    r = requests.get(f"{_cf_base()}/orders/{order_id}/payments", headers=_cf_headers(), timeout=15)
+    r.raise_for_status()
+    return r.json()
+
+
+def verify_cashfree_webhook(body: bytes, signature: str, timestamp: str) -> bool:
+    import base64
+
+    if not settings.CASHFREE_SECRET_KEY or not signature or not timestamp:
+        return False
+    digest = hmac.new(settings.CASHFREE_SECRET_KEY.encode(), timestamp.encode() + body, hashlib.sha256).digest()
+    return hmac.compare_digest(base64.b64encode(digest).decode(), signature)
