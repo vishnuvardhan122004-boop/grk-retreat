@@ -43,7 +43,7 @@ class Event(models.Model):
     end_at = models.DateTimeField(null=True, blank=True)
     venue_name = models.CharField(max_length=160, default="GRK Retreat")
     venue_address = models.TextField(blank=True, help_text="PLACEHOLDER until the full address is supplied.")
-    map_embed_url = models.URLField(blank=True, help_text="Google Maps embed URL.")
+    map_embed_url = models.URLField(max_length=1000, blank=True, help_text="Google Maps embed URL.")
     parking_info = models.TextField(blank=True)
     directions = models.TextField(blank=True)
     contact_phone = models.CharField(max_length=40, blank=True)
