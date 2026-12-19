@@ -853,3 +853,37 @@ class UPIEnvFallbackTests(Base):
         d = self.book().json()
         self.assertEqual(d["upi"]["upi_id"], "env@bank")
         self.assertIn("pa=env%40bank", d["upi"]["link"])
+
+
+class DashboardAlertsTests(TestCase):
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        from events.models import Event, TicketType
+        from django.utils import timezone
+        from datetime import timedelta
+        from decimal import Decimal
+        self.admin = get_user_model().objects.create_superuser("boss", "b@x.com", "pw-pw-pw-pw-1")
+        self.event = Event.objects.create(name="E", slug="e", start_at=timezone.now() + timedelta(days=5), is_published=True)
+        self.tt = TicketType.objects.create(event=self.event, name="GA", price=Decimal("699"), total_inventory=3)
+        from rest_framework.test import APIClient
+        self.c = APIClient()
+        self.c.force_authenticate(self.admin)
+
+    def alerts(self):
+        return self.c.get("/api/v1/admin-api/dashboard/").json()["alerts"]
+
+    def test_missing_settings_and_low_stock_are_flagged(self):
+        texts = " ".join(a["text"] for a in self.alerts())
+        self.assertIn("contact phone", texts)
+        self.assertIn("only 3 left", texts)
+
+    def test_upi_waiting_is_urgent(self):
+        from django.utils import timezone
+        from datetime import timedelta
+        from decimal import Decimal
+        Booking.objects.create(event=self.event, ticket_type=self.tt, quantity=1, customer_name="A", customer_phone="9876543210",
+                               customer_email="a@x.com", unit_price=Decimal("699"), subtotal=Decimal("699"), tax=0, fee=0, total=Decimal("699"),
+                               status=Booking.Status.PENDING, expires_at=timezone.now() + timedelta(hours=40), upi_utr="123456789012")
+        first = self.alerts()[0]
+        self.assertEqual(first["level"], "red")
+        self.assertIn("UPI payment", first["text"])
