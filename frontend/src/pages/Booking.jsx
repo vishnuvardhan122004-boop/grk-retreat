@@ -9,7 +9,7 @@ import AccountStep from '../components/AccountStep'
 import GoogleButton from '../components/GoogleButton'
 import { api, myBookings } from '../services/api'
 import { openCheckout } from '../services/razorpay'
-import { inr } from '../lib'
+import { inr, isPlaceholder } from '../lib'
 
 const STEPS = ['Ticket', 'Quantity', 'Your details', 'Summary', 'Terms', 'Payment']
 const PHONE = /^[6-9][0-9]{9}$/
@@ -183,7 +183,7 @@ export default function Booking() {
             <div>
               <div className="max-h-56 overflow-y-auto border border-white/15 p-4 text-sm text-neutral-400">
                 <p className="mb-3 font-semibold text-white">All tickets are non-refundable.</p>
-                <p className="whitespace-pre-line">{event.terms_text || 'Terms to be supplied by the organiser.'}</p>
+                <p className="whitespace-pre-line">{!event.terms_text || isPlaceholder(event.terms_text) ? 'Entry is by valid QR ticket only. Tickets are non-refundable. Open to couples and families. Alcohol is strictly prohibited. Full terms are on the Terms page.' : event.terms_text}</p>
                 <p className="mt-3"><Link className="text-gold underline" to="/legal/terms" target="_blank">Full terms</Link></p>
               </div>
               <label className="mt-5 flex cursor-pointer items-start gap-3 text-neutral-200">

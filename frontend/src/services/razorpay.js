@@ -16,6 +16,9 @@ function loadScript() {
 export async function openCheckout({ keyId, orderId, amountPaise, name, prefill, description }) {
   await loadScript()
   return new Promise((resolve, reject) => {
+    // A failed attempt does not end checkout: Razorpay lets the guest retry inside the same window, and a later
+    // success calls `handler`. So only report the failure once the window is closed without paying.
+    let failed = false
     const rzp = new window.Razorpay({
       key: keyId,
       order_id: orderId,
@@ -26,9 +29,9 @@ export async function openCheckout({ keyId, orderId, amountPaise, name, prefill,
       prefill,
       theme: { color: '#c9a45c' },
       handler: resolve,
-      modal: { ondismiss: () => reject(new Error('dismissed')) },
+      modal: { ondismiss: () => reject(new Error(failed ? 'Payment failed. You have not been charged for a ticket.' : 'dismissed')) },
     })
-    rzp.on('payment.failed', () => reject(new Error('Payment failed. You have not been charged for a ticket.')))
+    rzp.on('payment.failed', () => { failed = true })
     rzp.open()
   })
 }
