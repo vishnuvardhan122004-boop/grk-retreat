@@ -27,6 +27,7 @@ export default function Booking() {
   const [msg, setMsg] = useState(null)
   const [booking, setBooking] = useState(null)
   const [idem, setIdem] = useState(() => crypto.randomUUID())
+  const [utr, setUtr] = useState('')
 
   const ticket = useMemo(() => event?.ticket_types.find((t) => t.id === ticketId), [event, ticketId])
   // DISPLAY-ONLY estimate. The server recalculates the real amount and Razorpay charges that.
@@ -48,7 +49,6 @@ export default function Booking() {
     setStep((s) => s + 1)
   }
 
-  const [utr, setUtr] = useState('')
   async function sendUtr() {
     setBusy(true); setMsg(null)
     try {
