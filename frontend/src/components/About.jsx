@@ -12,10 +12,14 @@ export default function About({ event }) {
           <p>{event.description}</p>
           {event.about_text && (isPlaceholder(event.about_text) ? <Placeholder>About copy to be supplied</Placeholder> : <p>{event.about_text}</p>)}
         </div>
-        <div className="grid grid-cols-2 gap-3">
-          <Img src={imgs[0]?.url} alt={imgs[0]?.alt_text} className="aspect-[3/4] w-full" />
-          <Img src={imgs[1]?.url} alt={imgs[1]?.alt_text} className="mt-8 aspect-[3/4] w-full" />
-        </div>
+        {imgs.length > 1 ? (
+          <div className="grid grid-cols-2 gap-3">
+            <Img src={imgs[0]?.url} alt={imgs[0]?.alt_text} className="aspect-[3/4] w-full" />
+            <Img src={imgs[1]?.url} alt={imgs[1]?.alt_text} className="mt-8 aspect-[3/4] w-full" />
+          </div>
+        ) : (
+          <Img src={imgs[0]?.url} alt={imgs[0]?.alt_text} className="aspect-[4/3] w-full" />
+        )}
       </div>
     </Section>
   )

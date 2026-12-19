@@ -10,7 +10,6 @@ export const FALLBACK_HERO = [
 ]
 export const FALLBACK_ABOUT = [
   { id: 'fa0', url: I('photo-dj.jpg'), alt_text: 'DJ stage and guests at GRK Retreat', placement: 'about' },
-  { id: 'fa2', url: I('venue-cabins.jpg'), alt_text: 'A-frame cabins at GRK Retreat', placement: 'about' },
 ]
 export const FALLBACK_GALLERY = [
   { id: 'fg1', url: I('venue-stage.jpg'), alt_text: 'Stage and lawn' },
