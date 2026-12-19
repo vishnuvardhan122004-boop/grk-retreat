@@ -22,9 +22,9 @@ export const FALLBACK_GALLERY = [
 ]
 
 const ART = [
+  [/cracker|firework|crack/i, 'art-crackers.svg'],
   [/dj|music|dance/i, 'art-dj.svg'],
   [/fire|camp|bonfire/i, 'art-fire.svg'],
-  [/cracker|firework|crack/i, 'art-crackers.svg'],
   [/drink|welcome|mocktail|soft/i, 'art-drinks.svg'],
   [/food|dinner|buffet|feast|starter|snack/i, 'art-food.svg'],
 ]
