@@ -32,11 +32,10 @@ def healthz(request):
 
 api = [
     path("event/", CurrentEventView.as_view()),
-    path("auth/config/", acc.ConfigView.as_view()),
-    path("auth/google/", acc.GoogleLoginView.as_view()),
+    path("auth/register/", acc.RegisterView.as_view()),
+    path("auth/login/", acc.LoginView.as_view()),
+    path("auth/password/", acc.ChangePasswordView.as_view()),
     path("auth/me/", acc.MeView.as_view()),
-    path("auth/phone/send/", acc.SendCodeView.as_view()),
-    path("auth/phone/verify/", acc.VerifyCodeView.as_view()),
     path("me/bookings/", acc.MyBookingsView.as_view()),
     path("bookings/", b.CreateBookingView.as_view()),
     path("bookings/find/", b.FindBookingsView.as_view()),
@@ -51,6 +50,8 @@ api = [
     path("counter/info/", c.CounterInfoView.as_view()),
     path("counter/sell/", c.CounterSellView.as_view()),
     path("counter/sales/", c.CounterSalesView.as_view()),
+    path("admin-api/customers/", acc.AdminCustomersView.as_view()),
+    path("admin-api/customers/<int:pk>/reset-password/", acc.AdminCustomerResetView.as_view()),
     path("admin-api/team/", c.TeamView.as_view()),
     path("admin-api/team/<int:pk>/", c.TeamUserView.as_view()),
     path("admin-api/event/", EventAdminView.as_view()),

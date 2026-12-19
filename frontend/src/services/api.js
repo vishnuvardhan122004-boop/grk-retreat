@@ -32,11 +32,38 @@ async function request(path, { method = 'GET', body, headers = {}, raw = false, 
   return data
 }
 
+// ---- Guest account (session kept in localStorage so the guest stays logged in for up to 30 days) ----
+const GKEY = 'grk_guest'
+const listeners = new Set()
+export const guestSession = {
+  get: () => { try { return JSON.parse(localStorage.getItem(GKEY)) } catch { return null } },
+  set: (v) => { localStorage.setItem(GKEY, JSON.stringify(v)); listeners.forEach((f) => f()) },
+  clear: () => { localStorage.removeItem(GKEY); listeners.forEach((f) => f()) },
+  subscribe: (f) => { listeners.add(f); return () => listeners.delete(f) },
+}
+const guestAuth = () => { const s = guestSession.get(); return s ? { Authorization: `Bearer ${s.session}` } : {} }
+const guestCall = async (fn) => {
+  try { return await fn() } catch (e) { if (e.status === 401 && e.code === 'unauthenticated') guestSession.clear(); throw e }
+}
+
+export const guestApi = {
+  register: async (body) => { const r = await request('/auth/register/', { method: 'POST', body }); guestSession.set(r); return r },
+  login: async (phone, password) => { const r = await request('/auth/login/', { method: 'POST', body: { phone, password } }); guestSession.set(r); return r },
+  changePassword: (old_password, new_password) => guestCall(async () => {
+    const r = await request('/auth/password/', { method: 'POST', body: { old_password, new_password }, headers: guestAuth() })
+    guestSession.set(r)
+    return r
+  }),
+  myBookings: () => guestCall(() => request('/me/bookings/', { headers: guestAuth() })),
+  logout: () => guestSession.clear(),
+}
+
 export const api = {
   getEvent: () => request('/event/'),
   // The server calculates the real payable amount; anything shown client-side is only a preview.
   createBooking: (payload, idempotencyKey) =>
-    request('/bookings/', { method: 'POST', body: payload, headers: { 'Idempotency-Key': idempotencyKey } }),
+    request('/bookings/', { method: 'POST', body: payload, headers: { 'Idempotency-Key': idempotencyKey, ...guestAuth() } })
+      .catch((e) => { if (e.status === 401) guestSession.clear(); throw e }),
   verifyPayment: (reference, payload) =>
     request(`/bookings/${reference}/verify-payment/`, { method: 'POST', body: payload }),
   findBookings: (email, phone) => request('/bookings/find/', { method: 'POST', body: { email, phone } }),
@@ -76,6 +103,8 @@ export const staffApi = {
   team: () => guarded(() => request('/admin-api/team/', { headers: auth() })),
   addUser: (body) => guarded(() => request('/admin-api/team/', { method: 'POST', body, headers: auth() })),
   updateUser: (id, body) => guarded(() => request(`/admin-api/team/${id}/`, { method: 'PATCH', body, headers: auth() })),
+  customers: (q = '') => guarded(() => request(`/admin-api/customers/?q=${encodeURIComponent(q)}`, { headers: auth() })),
+  resetGuestPassword: (id) => guarded(() => request(`/admin-api/customers/${id}/reset-password/`, { method: 'POST', headers: auth() })),
   counterInfo: () => guarded(() => request('/counter/info/', { headers: auth() })),
   counterSales: () => guarded(() => request('/counter/sales/', { headers: auth() })),
   sell: (body) => guarded(() => request('/counter/sell/', { method: 'POST', body, headers: auth() })),

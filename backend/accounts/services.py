@@ -1,24 +1,22 @@
-import hashlib
-import hmac
-import secrets
+import re
+import unicodedata
 from datetime import timedelta
 
-from django.conf import settings
 from django.core import signing
 from django.utils import timezone
+from django.core.validators import validate_email
+from django.core.exceptions import ValidationError
 
 from bookings.models import AuditLog
 
-from . import sms
-from .models import Customer, PhoneOTP
+from .models import Customer
 
 SESSION_SALT = "grk-customer-session"
 SESSION_MAX_AGE = 30 * 24 * 3600
-OTP_TTL = timedelta(minutes=5)
-MAX_ATTEMPTS = 5
-RESEND_GAP = timedelta(seconds=30)
-MAX_PER_PHONE_HOUR = 3
-MAX_PER_CUSTOMER_DAY = 6
+MAX_FAILS = 5
+LOCK_FOR = timedelta(minutes=15)
+MIN_PASSWORD = 8
+_DUMMY_HASH = None
 
 
 class AccountError(Exception):
@@ -39,37 +37,107 @@ def normalize_phone(raw: str) -> str:
     return digits
 
 
-def verify_google_credential(credential: str) -> dict:
-    from google.auth.transport import requests as g_requests
-    from google.oauth2 import id_token
+def clean_name(raw: str) -> str:
+    v = re.sub(r"\s+", " ", raw or "").strip()
+    ok = len(v) >= 2 and v[0].isalpha() and all(
+        c.isalpha() or c in " .'-" or unicodedata.category(c) in ("Mn", "Mc") for c in v)
+    if not ok:
+        raise AccountError("Enter your full name using letters only (at least 2).", "invalid_name")
+    return v[:120]
 
-    if not settings.GOOGLE_CLIENT_ID:
-        raise AccountError("Google sign-in is not configured.", "not_configured", 503)
+
+def clean_email(raw: str) -> str:
+    v = (raw or "").strip().lower()
     try:
-        info = id_token.verify_oauth2_token(credential, g_requests.Request(), settings.GOOGLE_CLIENT_ID)
-    except Exception as exc:  # noqa: BLE001 - bad signature, wrong audience, expired ...
-        raise AccountError("Google sign-in failed. Please try again.", "invalid_credential", 401) from exc
-    if info.get("iss") not in ("accounts.google.com", "https://accounts.google.com") or not info.get("email_verified"):
-        raise AccountError("Your Google email is not verified.", "email_unverified", 401)
-    return info
+        validate_email(v)
+    except ValidationError:
+        raise AccountError("Enter a valid email address.", "invalid_email")
+    return v
 
 
-def login_with_google(credential: str, ip=None) -> Customer:
-    info = verify_google_credential(credential)
-    cust, _ = Customer.objects.update_or_create(
-        google_sub=info["sub"],
-        defaults={"email": info["email"].lower(), "picture": info.get("picture", "")[:500],
-                  "last_login_at": timezone.now()},
-    )
-    if not cust.name:
-        cust.name = (info.get("name") or "")[:120]
-        cust.save(update_fields=["name"])
-    AuditLog.log("customer.login", actor=cust.email, ip=ip)
+def check_password_strength(pw: str, phone: str = "") -> None:
+    if len(pw or "") < MIN_PASSWORD:
+        raise AccountError(f"Password must be at least {MIN_PASSWORD} characters.", "weak_password")
+    if len(pw) > 128:
+        raise AccountError("Password is too long.", "weak_password")
+    if pw.isdigit() or (phone and phone in pw):
+        raise AccountError("Choose a password that is not just digits or your mobile number.", "weak_password")
+
+
+def register(*, name, phone, email, password, ip=None) -> Customer:
+    phone, name, email = normalize_phone(phone), clean_name(name), clean_email(email)
+    check_password_strength(password, phone)
+    if Customer.objects.filter(phone=phone).exists():
+        raise AccountError("An account with this mobile number already exists. Please log in.", "phone_taken", 409)
+    cust = Customer(phone=phone, name=name, email=email, last_login_at=timezone.now())
+    cust.set_password(password)
+    cust.save()
+    AuditLog.log("customer.register", actor=phone, ip=ip)
     return cust
 
 
+def login(phone_raw, password, ip=None) -> Customer:
+    global _DUMMY_HASH
+    bad = AccountError("Incorrect mobile number or password.", "bad_credentials", 401)
+    try:
+        phone = normalize_phone(phone_raw)
+    except AccountError:
+        raise bad
+    cust = Customer.objects.filter(phone=phone).first()
+    now = timezone.now()
+    if cust is None:
+        # Spend the same time as a real check so response timing does not reveal registered numbers.
+        if _DUMMY_HASH is None:
+            from django.contrib.auth.hashers import make_password
+            _DUMMY_HASH = make_password("dummy-password")
+        from django.contrib.auth.hashers import check_password
+        check_password(password or "", _DUMMY_HASH)
+        raise bad
+    if cust.locked_until and cust.locked_until > now:
+        raise AccountError("Too many wrong attempts. Try again in 15 minutes, or ask the organiser to reset your password.",
+                           "locked", 429)
+    if not cust.check_password(password or ""):
+        cust.failed_logins += 1
+        if cust.failed_logins >= MAX_FAILS:
+            cust.failed_logins, cust.locked_until = 0, now + LOCK_FOR
+            AuditLog.log("customer.locked", actor=phone, ip=ip)
+        cust.save(update_fields=["failed_logins", "locked_until"])
+        raise bad
+    cust.failed_logins, cust.locked_until, cust.last_login_at = 0, None, now
+    cust.save(update_fields=["failed_logins", "locked_until", "last_login_at"])
+    AuditLog.log("customer.login", actor=phone, ip=ip)
+    return cust
+
+
+def change_password(cust: Customer, old, new, ip=None) -> None:
+    if not cust.check_password(old or ""):
+        raise AccountError("Current password is incorrect.", "bad_credentials", 400)
+    check_password_strength(new, cust.phone)
+    cust.set_password(new)
+    cust.must_change_password = False
+    cust.save(update_fields=["password", "must_change_password"])
+    AuditLog.log("customer.password_changed", actor=cust.phone, ip=ip)
+
+
+def admin_reset_password(cust: Customer, actor: str, ip=None) -> str:
+    """Issues a random temporary password (shown once to the admin, who passes it on to the guest)."""
+    import secrets
+    alphabet = "abcdefghjkmnpqrstuvwxyz23456789"
+    temp = "".join(secrets.choice(alphabet) for _ in range(8))
+    cust.set_password(temp)
+    cust.must_change_password = True
+    cust.failed_logins, cust.locked_until = 0, None
+    cust.save(update_fields=["password", "must_change_password", "failed_logins", "locked_until"])
+    AuditLog.log("customer.password_reset", actor=actor, ip=ip, target=cust.phone)
+    return temp
+
+
+def _fingerprint(cust: Customer) -> str:
+    return cust.password[-12:]  # changes whenever the password changes, so old sessions die
+
+
 def issue_session(cust: Customer) -> str:
-    return signing.dumps({"c": cust.pk}, salt=SESSION_SALT)
+    return signing.dumps({"c": cust.pk, "f": _fingerprint(cust)}, salt=SESSION_SALT)
 
 
 def customer_from_session(token: str):
@@ -77,49 +145,5 @@ def customer_from_session(token: str):
         data = signing.loads(token, salt=SESSION_SALT, max_age=SESSION_MAX_AGE)
     except signing.BadSignature:
         return None
-    return Customer.objects.filter(pk=data.get("c")).first()
-
-
-def _hash(phone, code):
-    return hmac.new(settings.SECRET_KEY.encode(), f"{phone}:{code}".encode(), hashlib.sha256).hexdigest()
-
-
-def send_code(cust: Customer, raw_phone: str, ip=None) -> None:
-    phone = normalize_phone(raw_phone)
-    now = timezone.now()
-    last = PhoneOTP.objects.filter(customer=cust).first()
-    if last and now - last.created_at < RESEND_GAP:
-        raise AccountError("Please wait a few seconds before asking for another code.", "too_soon", 429)
-    if PhoneOTP.objects.filter(phone=phone, created_at__gt=now - timedelta(hours=1)).count() >= MAX_PER_PHONE_HOUR:
-        raise AccountError("Too many codes sent to this number. Try again in an hour.", "phone_limit", 429)
-    if PhoneOTP.objects.filter(customer=cust, created_at__gt=now - timedelta(days=1)).count() >= MAX_PER_CUSTOMER_DAY:
-        raise AccountError("Daily code limit reached. Try again tomorrow.", "daily_limit", 429)
-    code = f"{secrets.randbelow(10**6):06d}"
-    otp = PhoneOTP.objects.create(customer=cust, phone=phone, code_hash=_hash(phone, code), expires_at=now + OTP_TTL)
-    try:
-        sms.send_otp_sms(phone, code)
-    except sms.SMSError as exc:
-        otp.delete()  # a failed send must not count against the user's limits
-        AuditLog.log("otp.send_failed", actor=cust.email, ip=ip)
-        raise AccountError("We could not send the SMS right now. Please try again shortly.", "sms_failed", 503) from exc
-    AuditLog.log("otp.sent", actor=cust.email, ip=ip, phone_tail=phone[-4:])
-
-
-def verify_code(cust: Customer, raw_phone: str, code: str, ip=None) -> Customer:
-    phone = normalize_phone(raw_phone)
-    otp = PhoneOTP.objects.filter(customer=cust, phone=phone, consumed=False).first()
-    if otp is None or otp.expires_at < timezone.now():
-        raise AccountError("That code has expired. Request a new one.", "code_expired")
-    if otp.attempts >= MAX_ATTEMPTS:
-        raise AccountError("Too many wrong attempts. Request a new code.", "too_many_attempts", 429)
-    otp.attempts += 1
-    otp.save(update_fields=["attempts"])
-    if not hmac.compare_digest(otp.code_hash, _hash(phone, str(code).strip())):
-        AuditLog.log("otp.wrong", actor=cust.email, ip=ip)
-        raise AccountError("Incorrect code.", "wrong_code")
-    otp.consumed = True
-    otp.save(update_fields=["consumed"])
-    cust.phone, cust.phone_verified_at = phone, timezone.now()
-    cust.save(update_fields=["phone", "phone_verified_at"])
-    AuditLog.log("otp.verified", actor=cust.email, ip=ip, phone_tail=phone[-4:])
-    return cust
+    cust = Customer.objects.filter(pk=data.get("c")).first()
+    return cust if cust and data.get("f") == _fingerprint(cust) else None

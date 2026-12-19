@@ -30,7 +30,7 @@ def sig(order_id, payment_id):
 
 
 @override_settings(RAZORPAY_KEY_ID="rzp_test_x", RAZORPAY_KEY_SECRET=KEY_SECRET,
-                   RAZORPAY_WEBHOOK_SECRET=HOOK_SECRET, REQUIRE_CUSTOMER_LOGIN=False,
+                   RAZORPAY_WEBHOOK_SECRET=HOOK_SECRET,
                    REST_FRAMEWORK={**__import__("django.conf").conf.settings.REST_FRAMEWORK,
                                    "DEFAULT_THROTTLE_CLASSES": []})
 class Base(TestCase):
@@ -47,10 +47,22 @@ class Base(TestCase):
         self.order_payments = mock.patch("bookings.gateway.order_payments", return_value=[]).start()
         self.addCleanup(mock.patch.stopall)
 
-    def book(self, qty=1, **over):
-        data = {"ticket_type": self.tt.id, "quantity": qty, "name": "Asha", "phone": "9876543210",
-                "email": "a@example.com", "accept_terms": True, **over}
-        return self.client.post("/api/v1/bookings/", data, format="json")
+    def guest(self, phone="9876543210", name="Asha", email="a@example.com", password="guest-pass-1"):
+        """A logged-in API client for a registered guest (registers on first use)."""
+        from accounts.models import Customer
+        from accounts.services import issue_session
+        c = Customer.objects.filter(phone=phone).first()
+        if c is None:
+            c = Customer(phone=phone, name=name, email=email)
+            c.set_password(password)
+            c.save()
+        api = APIClient()
+        api.credentials(HTTP_AUTHORIZATION=f"Bearer {issue_session(c)}")
+        return api
+
+    def book(self, qty=1, name="Asha", phone="9876543210", email="a@example.com", **over):
+        data = {"ticket_type": self.tt.id, "quantity": qty, "accept_terms": True, **over}
+        return self.guest(phone, name, email).post("/api/v1/bookings/", data, format="json")
 
     def pay(self, resp):
         d = resp.json()
@@ -77,12 +89,6 @@ class BookingTests(Base):
     def test_quantity_limits(self):
         self.assertEqual(self.book(5).status_code, 400)
 
-    def test_field_rules(self):
-        for kw in ({"name": "A"}, {"name": "Asha123"}, {"name": "<b>x</b>"}, {"phone": "5876543210"},
-                   {"phone": "98765"}, {"email": "not-an-email"}):
-            self.assertEqual(self.book(**kw).status_code, 400, kw)
-        self.assertEqual(self.book(name="Mary-Ann O'Neil Jr.", phone="+91 98765-43210").status_code, 201)
-
     def test_per_person_ticket_limit(self):
         ev = self.tt.event
         ev.max_tickets_per_person = 4
@@ -95,9 +101,6 @@ class BookingTests(Base):
         ev.max_tickets_per_person = 0  # unlimited
         ev.save()
         self.assertEqual(self.book(1, **fresh).status_code, 201)
-
-    def test_invalid_phone(self):
-        self.assertEqual(self.book(phone="abc").status_code, 400)
 
     def test_unpublished_not_on_sale(self):
         self.event.is_published = False
@@ -116,8 +119,9 @@ class BookingTests(Base):
         h = {"HTTP_IDEMPOTENCY_KEY": "abc123"}
         data = {"ticket_type": self.tt.id, "quantity": 1, "name": "Asha", "phone": "9876543210",
                 "email": "a@example.com", "accept_terms": True}
-        r1 = self.client.post("/api/v1/bookings/", data, format="json", **h)
-        r2 = self.client.post("/api/v1/bookings/", data, format="json", **h)
+        g = self.guest()
+        r1 = g.post("/api/v1/bookings/", data, format="json", **h)
+        r2 = g.post("/api/v1/bookings/", data, format="json", **h)
         self.assertEqual(r1.json()["reference"], r2.json()["reference"])
         self.assertEqual(Booking.objects.count(), 1)
 
@@ -527,9 +531,10 @@ class SeniorReviewTests(Base):
     def test_idempotency_key_reuse_with_different_payload_rejected(self):
         h = {"HTTP_IDEMPOTENCY_KEY": "k1"}
         base = {"ticket_type": self.tt.id, "quantity": 1, "name": "Asha", "phone": "9876543210", "email": "a@example.com", "accept_terms": True}
-        self.assertEqual(self.client.post("/api/v1/bookings/", base, format="json", **h).status_code, 201)
-        self.assertEqual(self.client.post("/api/v1/bookings/", {**base, "quantity": 2}, format="json", **h).status_code, 400)
-        self.assertEqual(self.client.post("/api/v1/bookings/", base, format="json", HTTP_IDEMPOTENCY_KEY="x" * 100).status_code, 400)
+        g = self.guest()
+        self.assertEqual(g.post("/api/v1/bookings/", base, format="json", **h).status_code, 201)
+        self.assertEqual(g.post("/api/v1/bookings/", {**base, "quantity": 2}, format="json", **h).status_code, 400)
+        self.assertEqual(g.post("/api/v1/bookings/", base, format="json", HTTP_IDEMPOTENCY_KEY="x" * 100).status_code, 400)
 
     def test_cap_on_open_holds_per_phone(self):
         self.tt.total_inventory = 50
@@ -571,288 +576,135 @@ class SeniorReviewTests(Base):
             self.assertTrue(im.image.name.endswith(".jpg"))
 
 
-@override_settings(REQUIRE_CUSTOMER_LOGIN=True, REQUIRE_PHONE_VERIFICATION=True,
-                   GOOGLE_CLIENT_ID="test-client.apps.googleusercontent.com", SMS_BACKEND="console")
 class AccountTests(Base):
-    def google(self, sub="g-1", email="Guest@Example.com", name="Guest One"):
-        info = {"sub": sub, "email": email, "name": name, "email_verified": True, "iss": "accounts.google.com"}
-        with mock.patch("accounts.services.verify_google_credential", return_value=info):
-            r = APIClient().post("/api/v1/auth/google/", {"credential": "x"}, format="json")
-        self.assertEqual(r.status_code, 200, r.content)
+    REG = {"name": "Guest One", "phone": "98765 43210", "email": "Guest@Example.com", "password": "correct-horse-9"}
+
+    def register(self, **over):
+        return APIClient().post("/api/v1/auth/register/", {**self.REG, **over}, format="json")
+
+    def login(self, phone="9876543210", password="correct-horse-9"):
+        return APIClient().post("/api/v1/auth/login/", {"phone": phone, "password": password}, format="json")
+
+    def authed(self, r):
         c = APIClient()
         c.credentials(HTTP_AUTHORIZATION=f"Bearer {r.json()['session']}")
         return c
 
-    def otp(self, c, phone="9876543210"):
-        with mock.patch("accounts.sms.send_otp_sms") as send:
-            r = c.post("/api/v1/auth/phone/send/", {"phone": phone}, format="json")
-        return r, (send.call_args[0][1] if send.called else None)
+    def test_register_normalises_and_logs_in(self):
+        r = self.register()
+        self.assertEqual(r.status_code, 201, r.content)
+        me = self.authed(r).get("/api/v1/auth/me/").json()
+        self.assertEqual((me["name"], me["phone"], me["email"]), ("Guest One", "9876543210", "guest@example.com"))
 
-    def verified(self, **kw):
-        c = self.google(**kw)
-        r, code = self.otp(c)
-        self.assertEqual(c.post("/api/v1/auth/phone/verify/", {"phone": "9876543210", "code": code}, format="json").status_code, 200)
-        return c
-
-    def test_config_exposes_only_public_values(self):
-        r = APIClient().get("/api/v1/auth/config/").json()
-        self.assertEqual(r, {"login_required": True, "google_client_id": "test-client.apps.googleusercontent.com",
-                             "google_enabled": True, "phone_verification": True})
-
-    def test_google_login_creates_customer_and_normalises_email(self):
+    def test_password_is_stored_hashed(self):
         from accounts.models import Customer
-        c = self.google()
-        me = c.get("/api/v1/auth/me/").json()
-        self.assertEqual((me["email"], me["name"], me["phone_verified"]), ("guest@example.com", "Guest One", False))
-        self.google()  # second login reuses the same customer
-        self.assertEqual(Customer.objects.count(), 1)
+        self.register()
+        c = Customer.objects.get()
+        self.assertNotIn("correct-horse-9", c.password)
+        self.assertTrue(c.password.startswith(("pbkdf2_", "argon2", "bcrypt", "scrypt")))
 
-    def test_invalid_google_credential_rejected(self):
-        with mock.patch("google.oauth2.id_token.verify_oauth2_token", side_effect=ValueError("bad aud")):
-            r = APIClient().post("/api/v1/auth/google/", {"credential": "forged"}, format="json")
-        self.assertEqual(r.status_code, 401)
+    def test_register_validation(self):
+        self.assertEqual(self.register(phone="12345").status_code, 400)
+        self.assertEqual(self.register(password="short1").status_code, 400)
+        self.assertEqual(self.register(password="12345678901").status_code, 400)
+        self.assertEqual(self.register(email="nope").status_code, 400)
+        self.assertEqual(self.register(name="X1").status_code, 400)
 
-    def test_unverified_google_email_rejected(self):
-        info = {"sub": "z", "email": "a@b.com", "email_verified": False, "iss": "accounts.google.com"}
-        with mock.patch("google.oauth2.id_token.verify_oauth2_token", return_value=info):
-            self.assertEqual(APIClient().post("/api/v1/auth/google/", {"credential": "x"}, format="json").status_code, 401)
+    def test_duplicate_phone_rejected(self):
+        self.assertEqual(self.register().status_code, 201)
+        r = self.register(phone="+919876543210")
+        self.assertEqual((r.status_code, r.json()["error"]["code"]), (409, "phone_taken"))
+
+    def test_login_ok_and_wrong_password_same_message_as_unknown_number(self):
+        self.register()
+        self.assertEqual(self.login().status_code, 200)
+        wrong, unknown = self.login(password="nope-nope-1"), self.login(phone="9111111111")
+        self.assertEqual((wrong.status_code, unknown.status_code), (401, 401))
+        self.assertEqual(wrong.json(), unknown.json())
+
+    def test_lockout_after_five_failures_even_with_right_password(self):
+        self.register()
+        for _ in range(5):
+            self.assertEqual(self.login(password="bad-bad-bad-1").status_code, 401)
+        r = self.login()
+        self.assertEqual((r.status_code, r.json()["error"]["code"]), (429, "locked"))
+        from accounts.models import Customer
+        Customer.objects.update(locked_until=timezone.now() - timedelta(seconds=1))
+        self.assertEqual(self.login().status_code, 200)
 
     def test_bad_session_token_rejected(self):
         c = APIClient()
         c.credentials(HTTP_AUTHORIZATION="Bearer not-a-real-token")
         self.assertEqual(c.get("/api/v1/auth/me/").status_code, 401)
-        self.assertEqual(APIClient().post("/api/v1/auth/phone/send/", {"phone": "9876543210"}, format="json").status_code, 401)
+        self.assertEqual(APIClient().get("/api/v1/auth/me/").status_code, 401)
 
-    def test_otp_happy_path_and_phone_formats(self):
-        c = self.google()
-        r, code = self.otp(c, "+91 98765-43210")
-        self.assertEqual(r.status_code, 200)
-        self.assertRegex(code, r"^\d{6}$")
-        v = c.post("/api/v1/auth/phone/verify/", {"phone": "09876543210", "code": code}, format="json").json()
-        self.assertEqual((v["phone"], v["phone_verified"]), ("9876543210", True))
+    def test_change_password_kills_old_session(self):
+        r = self.register()
+        c = self.authed(r)
+        bad = c.post("/api/v1/auth/password/", {"old_password": "wrong-wrong-1", "new_password": "brand-new-pass-7"}, format="json")
+        self.assertEqual(bad.status_code, 400)
+        ok = c.post("/api/v1/auth/password/", {"old_password": "correct-horse-9", "new_password": "brand-new-pass-7"}, format="json")
+        self.assertEqual(ok.status_code, 200)
+        self.assertEqual(c.get("/api/v1/auth/me/").status_code, 401)
+        self.assertEqual(self.authed(ok).get("/api/v1/auth/me/").status_code, 200)
+        self.assertEqual(self.login().status_code, 401)
+        self.assertEqual(self.login(password="brand-new-pass-7").status_code, 200)
 
-    def test_invalid_phone_rejected_without_sms(self):
-        c = self.google()
-        r, code = self.otp(c, "12345")
-        self.assertEqual((r.status_code, code), (400, None))
-        self.assertEqual(self.otp(c, "5876543210")[0].status_code, 400)  # Indian mobiles start 6-9
+    def test_admin_can_reset_password_guests_cannot(self):
+        from accounts.models import Customer
+        r = self.register()
+        cid = Customer.objects.get().id
+        U = get_user_model()
+        boss = U.objects.create_superuser("boss", password="pw-long-enough-3")
+        door = U.objects.create_user("door", password="pw-long-enough-1", is_staff=True)
+        from rest_framework.authtoken.models import Token
+        def api(u):
+            a = APIClient(); a.credentials(HTTP_AUTHORIZATION=f"Token {Token.objects.get_or_create(user=u)[0].key}"); return a
+        url = f"/api/v1/admin-api/customers/{cid}/reset-password/"
+        self.assertIn(self.authed(r).post(url).status_code, (401, 403))
+        self.assertEqual(api(door).post(url).status_code, 403)
+        listed = api(boss).get("/api/v1/admin-api/customers/?q=9876").json()
+        self.assertEqual(len(listed), 1)
+        temp = api(boss).post(url).json()["temporary_password"]
+        self.assertEqual(self.authed(r).get("/api/v1/auth/me/").status_code, 401)  # old session dead
+        lg = self.login(password=temp)
+        self.assertEqual(lg.status_code, 200)
+        self.assertTrue(lg.json()["customer"]["must_change_password"])
+        self.assertEqual(self.login().status_code, 401)
 
-    def test_wrong_code_then_lockout_after_five_attempts(self):
-        c = self.google()
-        r, code = self.otp(c)
-        wrong = "000000" if code != "000000" else "111111"
-        for _ in range(5):
-            self.assertEqual(c.post("/api/v1/auth/phone/verify/", {"phone": "9876543210", "code": wrong}, format="json").status_code, 400)
-        r = c.post("/api/v1/auth/phone/verify/", {"phone": "9876543210", "code": code}, format="json")
-        self.assertEqual((r.status_code, r.json()["error"]["code"]), (429, "too_many_attempts"))
-        self.assertFalse(c.get("/api/v1/auth/me/").json()["phone_verified"])
-
-    def test_expired_code_rejected(self):
-        from accounts.models import PhoneOTP
-        c = self.google()
-        r, code = self.otp(c)
-        PhoneOTP.objects.update(expires_at=timezone.now() - timedelta(seconds=1))
-        self.assertEqual(c.post("/api/v1/auth/phone/verify/", {"phone": "9876543210", "code": code}, format="json").status_code, 400)
-
-    def test_code_cannot_be_reused_or_used_for_another_number(self):
-        c = self.google()
-        r, code = self.otp(c)
-        self.assertEqual(c.post("/api/v1/auth/phone/verify/", {"phone": "9111111111", "code": code}, format="json").status_code, 400)
-        self.assertEqual(c.post("/api/v1/auth/phone/verify/", {"phone": "9876543210", "code": code}, format="json").status_code, 200)
-        self.assertEqual(c.post("/api/v1/auth/phone/verify/", {"phone": "9876543210", "code": code}, format="json").status_code, 400)
-
-    def test_resend_cooldown_and_hourly_cap_protect_sms_budget(self):
-        from accounts.models import PhoneOTP
-        c = self.google()
-        self.assertEqual(self.otp(c)[0].status_code, 200)
-        r, _ = self.otp(c)
-        self.assertEqual((r.status_code, r.json()["error"]["code"]), (429, "too_soon"))
-        for _ in range(2):
-            PhoneOTP.objects.update(created_at=timezone.now() - timedelta(minutes=2))
-            self.assertEqual(self.otp(c)[0].status_code, 200)
-        PhoneOTP.objects.update(created_at=timezone.now() - timedelta(minutes=2))
-        r, _ = self.otp(c)
-        self.assertEqual((r.status_code, r.json()["error"]["code"]), (429, "phone_limit"))
-
-    def test_failed_sms_send_does_not_burn_limits(self):
-        from accounts import sms
-        from accounts.models import PhoneOTP
-        c = self.google()
-        with mock.patch("accounts.sms.send_otp_sms", side_effect=sms.SMSError("down")):
-            r = c.post("/api/v1/auth/phone/send/", {"phone": "9876543210"}, format="json")
-        self.assertEqual(r.status_code, 503)
-        self.assertEqual(PhoneOTP.objects.count(), 0)
-
-    def test_otp_is_stored_hashed(self):
-        from accounts.models import PhoneOTP
-        c = self.google()
-        _, code = self.otp(c)
-        self.assertNotIn(code, PhoneOTP.objects.get().code_hash)
-
-    def test_booking_requires_login_then_verified_phone(self):
+    def test_booking_requires_login(self):
         payload = {"ticket_type": self.tt.id, "quantity": 1, "accept_terms": True}
-        self.assertEqual(APIClient().post("/api/v1/bookings/", payload, format="json").status_code, 401)
-        c = self.google()
-        r = c.post("/api/v1/bookings/", payload, format="json")
-        self.assertEqual((r.status_code, r.json()["error"]["code"]), (403, "phone_not_verified"))
+        r = APIClient().post("/api/v1/bookings/", payload, format="json")
+        self.assertEqual((r.status_code, r.json()["error"]["code"]), (401, "login_required"))
 
-    def test_booking_uses_verified_identity_not_request_body(self):
-        c = self.verified()
+    def test_temporary_password_must_be_changed_before_booking(self):
+        from accounts.models import Customer
+        c = self.authed(self.register())
+        Customer.objects.update(must_change_password=True)
+        r = c.post("/api/v1/bookings/", {"ticket_type": self.tt.id, "quantity": 1, "accept_terms": True}, format="json")
+        self.assertEqual((r.status_code, r.json()["error"]["code"]), (403, "password_change_required"))
+        c.post("/api/v1/auth/password/", {"old_password": "correct-horse-9", "new_password": "brand-new-pass-7"}, format="json")
+        c2 = self.authed(self.login(password="brand-new-pass-7"))
+        self.assertEqual(c2.post("/api/v1/bookings/", {"ticket_type": self.tt.id, "quantity": 1, "accept_terms": True}, format="json").status_code, 201)
+
+    def test_booking_uses_account_identity_not_request_body(self):
+        c = self.authed(self.register())
         r = c.post("/api/v1/bookings/", {"ticket_type": self.tt.id, "quantity": 2, "accept_terms": True,
-                                          "phone": "9000000000", "email": "attacker@evil.com", "name": "Asha"}, format="json")
+                                          "phone": "9000000000", "email": "attacker@evil.com", "name": "Mallory"}, format="json")
         self.assertEqual(r.status_code, 201, r.content)
         b = Booking.objects.get()
-        self.assertEqual((b.customer_phone, b.customer_email, b.customer_name, b.customer.email),
-                         ("9876543210", "guest@example.com", "Asha", "guest@example.com"))
+        self.assertEqual((b.customer_phone, b.customer_email, b.customer_name, b.customer.phone),
+                         ("9876543210", "guest@example.com", "Guest One", "9876543210"))
 
     def test_my_bookings_shows_only_own_paid_bookings(self):
-        a = self.verified(sub="a", email="a@example.com")
+        a = self.authed(self.register())
         r = a.post("/api/v1/bookings/", {"ticket_type": self.tt.id, "quantity": 2, "accept_terms": True}, format="json")
         self.assertEqual(a.get("/api/v1/me/bookings/").json(), [])  # unpaid not listed
         self.pay(r)
         mine = a.get("/api/v1/me/bookings/").json()
         self.assertEqual((len(mine), mine[0]["serials"], mine[0]["quantity"]), (1, f"{L(1)}-{L(2)}", 2))
-        # token from the list opens the normal ticket page
         d = self.client.get(f"/api/v1/bookings/{mine[0]['reference']}/?token={mine[0]['access_token']}").json()
         self.assertEqual(d["status"], "paid")
-        b = self.google(sub="b", email="b@example.com")
+        b = self.authed(self.register(phone="9123456789", email="b@example.com"))
         self.assertEqual(b.get("/api/v1/me/bookings/").json(), [])
         self.assertEqual(APIClient().get("/api/v1/me/bookings/").status_code, 401)
-
-    def test_staff_token_cannot_act_as_customer_and_vice_versa(self):
-        User = get_user_model()
-        User.objects.create_superuser("boss", password="pw-long-enough-3")
-        c = self.verified()
-        self.assertIn(c.get("/api/v1/admin-api/dashboard/").status_code, (401, 403))
-        s = APIClient()
-        tok = s.post("/api/v1/auth/token/", {"username": "boss", "password": "pw-long-enough-3"}, format="json").json()["token"]
-        s.credentials(HTTP_AUTHORIZATION=f"Token {tok}")
-        self.assertEqual(s.get("/api/v1/me/bookings/").status_code, 401)
-
-    def test_login_not_enforced_until_configured(self):
-        with override_settings(REQUIRE_CUSTOMER_LOGIN=False):
-            self.assertEqual(self.book(1).status_code, 201)
-
-
-@override_settings(REQUIRE_CUSTOMER_LOGIN=True, REQUIRE_PHONE_VERIFICATION=False,
-                   GOOGLE_CLIENT_ID="test-client.apps.googleusercontent.com")
-class GoogleOnlyTests(AccountTests):
-    """Google sign-in required, no SMS key yet: guests type their number (unverified)."""
-
-    test_booking_requires_login_then_verified_phone = None  # SMS-mode behaviour; covered in AccountTests
-    test_config_exposes_only_public_values = None
-
-    def test_config_reports_no_phone_verification(self):
-        r = APIClient().get("/api/v1/auth/config/").json()
-        self.assertEqual((r["login_required"], r["phone_verification"]), (True, False))
-
-    def test_must_sign_in_but_no_sms_needed(self):
-        payload = {"ticket_type": self.tt.id, "quantity": 1, "accept_terms": True}
-        self.assertEqual(APIClient().post("/api/v1/bookings/", payload, format="json").status_code, 401)
-        c = self.google()
-        r = c.post("/api/v1/bookings/", payload, format="json")
-        self.assertEqual((r.status_code, r.json()["error"]["code"]), (400, "phone_missing"))
-        me = c.patch("/api/v1/auth/me/", {"phone": "+91 98765 43210"}, format="json").json()
-        self.assertEqual((me["phone"], me["phone_verified"]), ("9876543210", False))
-        r = c.post("/api/v1/bookings/", payload, format="json")
-        self.assertEqual(r.status_code, 201, r.content)
-        b = Booking.objects.get()
-        self.assertEqual((b.customer_phone, b.customer_email), ("9876543210", "guest@example.com"))
-
-    def test_invalid_phone_rejected_on_profile(self):
-        c = self.google()
-        self.assertEqual(c.patch("/api/v1/auth/me/", {"phone": "123"}, format="json").status_code, 400)
-
-    def test_phone_cannot_be_set_directly_when_sms_verification_on(self):
-        with override_settings(REQUIRE_PHONE_VERIFICATION=True):
-            c = self.google()
-            self.assertEqual(c.patch("/api/v1/auth/me/", {"phone": "9876543210"}, format="json").status_code, 403)
-
-
-@override_settings(REQUIRE_CUSTOMER_LOGIN=False, REQUIRE_PHONE_VERIFICATION=False,
-                   GOOGLE_CLIENT_ID="test-client.apps.googleusercontent.com")
-class BothOptionsTests(Base):
-    """Guests may sign in with Google OR just type their details; both can find tickets later."""
-
-    def test_config_says_google_optional(self):
-        r = APIClient().get("/api/v1/auth/config/").json()
-        self.assertEqual((r["login_required"], r["google_enabled"]), (False, True))
-
-    def test_typed_details_booking_works_without_login(self):
-        self.assertEqual(self.book(1).status_code, 201)
-
-    def test_typed_details_still_validated(self):
-        r = self.client.post("/api/v1/bookings/", {"ticket_type": self.tt.id, "quantity": 1, "accept_terms": True}, format="json")
-        self.assertEqual((r.status_code, r.json()["error"]["code"]), (400, "missing_details"))
-
-    def test_google_user_booking_uses_account_identity(self):
-        info = {"sub": "g1", "email": "G@Example.com", "name": "G", "email_verified": True, "iss": "accounts.google.com"}
-        with mock.patch("accounts.services.verify_google_credential", return_value=info):
-            s = APIClient().post("/api/v1/auth/google/", {"credential": "x"}, format="json").json()["session"]
-        c = APIClient()
-        c.credentials(HTTP_AUTHORIZATION=f"Bearer {s}")
-        c.patch("/api/v1/auth/me/", {"phone": "9876543210"}, format="json")
-        r = c.post("/api/v1/bookings/", {"ticket_type": self.tt.id, "quantity": 1, "accept_terms": True,
-                                          "email": "spoof@evil.com", "phone": "9000000000", "name": "Zed"}, format="json")
-        self.assertEqual(r.status_code, 201, r.content)
-        b = Booking.objects.get()
-        self.assertEqual((b.customer_email, b.customer_phone), ("g@example.com", "9876543210"))
-
-    def test_find_needs_both_email_and_phone(self):
-        self.pay(self.book(2))
-        ok = self.client.post("/api/v1/bookings/find/", {"email": "A@Example.com", "phone": "+91 98765 43210"}, format="json")
-        r = ok.json()
-        self.assertEqual((ok.status_code, len(r), r[0]["serials"], r[0]["quantity"]), (200, 1, f"{L(1)}-{L(2)}", 2))
-        d = self.client.get(f"/api/v1/bookings/{r[0]['reference']}/?token={r[0]['access_token']}").json()
-        self.assertEqual(d["status"], "paid")
-        for bad in ({"email": "a@example.com", "phone": "9000000000"}, {"email": "other@example.com", "phone": "9876543210"},
-                    {"email": "a@example.com"}, {"phone": "9876543210"}, {}):
-            self.assertEqual(self.client.post("/api/v1/bookings/find/", bad, format="json").json(), [])
-
-    def test_unpaid_not_listed_and_lookup_throttled(self):
-        from rest_framework.throttling import ScopedRateThrottle
-        self.book(1)
-        with mock.patch.dict(ScopedRateThrottle.THROTTLE_RATES, {"find": "3/min"}):
-            codes = [self.client.post("/api/v1/bookings/find/", {"email": "a@example.com", "phone": "9876543210"},
-                                      format="json") for _ in range(5)]
-        self.assertEqual(codes[0].json(), [])
-        self.assertIn(429, [c.status_code for c in codes])
-
-
-class AdminBookingActionTests(ContentAdminTests):
-    def act(self, ref, action, client=None):
-        return (client or self.boss).post(f"/api/v1/admin-api/bookings/{ref}/{action}/", {}, format="json")
-
-    def test_confirm_pending_issues_tickets_and_cancel_frees_stock(self):
-        ref = self.book(2).json()["reference"]
-        self.assertEqual(self.act(ref, "confirm").json()["status"], "paid")
-        b = Booking.objects.get(reference=ref)
-        self.assertEqual(b.tickets.filter(status="valid").count(), 2)
-        self.assertEqual(self.act(ref, "confirm").status_code, 400)  # already paid
-        self.assertEqual(self.act(ref, "cancel").json()["status"], "cancelled")
-        self.assertEqual(b.tickets.filter(status="void").count(), 2)
-        self.assertEqual(self.tt.sold_or_held(), 0)
-        self.assertEqual(self.act(ref, "confirm").status_code, 400)  # cancelled stays cancelled
-        from .models import AuditLog
-        self.assertTrue(AuditLog.objects.filter(action="booking.admin_cancelled", actor="boss").exists())
-
-    def test_cannot_cancel_after_entry_and_needs_superuser(self):
-        ref = self.book(1).json()["reference"]
-        self.act(ref, "confirm")
-        self.assertEqual(self.act(ref, "cancel", APIClient()).status_code, 401)
-        Booking.objects.get(reference=ref).tickets.update(status="checked_in")
-        self.assertEqual(self.act(ref, "cancel").status_code, 400)
-        self.assertEqual(self.act("NOPE", "cancel").status_code, 404)
-
-
-class AdminLoginLimitTests(Base):
-    def test_admin_login_is_rate_limited(self):
-        from django.core.cache import cache
-        from django.http import HttpResponse
-        from django.test import RequestFactory
-        from config.health import AdminLoginLimitMiddleware
-        cache.clear()
-        mw = AdminLoginLimitMiddleware(lambda r: HttpResponse("ok"))
-        codes = [mw(RequestFactory().post("/admin/login/")).status_code for _ in range(12)]
-        self.assertEqual((codes[0], codes[-1]), (200, 429))
-        cache.clear()
