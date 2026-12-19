@@ -137,6 +137,8 @@ CSRF_TRUSTED_ORIGINS = env("CSRF_TRUSTED_ORIGINS")
 RAZORPAY_KEY_ID = env("RAZORPAY_KEY_ID", default="")
 RAZORPAY_KEY_SECRET = env("RAZORPAY_KEY_SECRET", default="")
 RAZORPAY_WEBHOOK_SECRET = env("RAZORPAY_WEBHOOK_SECRET", default="")
+# "checkout" = Razorpay popup on our site; "link" = guest pays on a Razorpay-hosted Payment Link page.
+PAYMENT_MODE = env("PAYMENT_MODE", default="checkout")
 BOOKING_HOLD_MINUTES = env.int("BOOKING_HOLD_MINUTES", default=15)
 TICKET_SIGNING_SALT = "grk-ticket-qr"
 

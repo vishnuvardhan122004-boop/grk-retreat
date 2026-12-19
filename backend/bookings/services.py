@@ -107,12 +107,24 @@ def create_booking(*, ticket_type_id, quantity, name, phone, email, accept_terms
     # The Razorpay call happens OUTSIDE the transaction so no DB lock/connection is held during network I/O.
     paise = int(booking.total * 100)
     try:
-        order = gateway.create_order(paise, booking.reference)
+        if settings.PAYMENT_MODE == "link":
+            # Hosted page on Razorpay's domain; the id is stored in the order-id column (plink_...).
+            phone = normalize_phone(booking.customer_phone) if getattr(booking, "customer_phone", "") else ""
+            order = gateway.create_payment_link(
+                paise, booking.reference, f"{booking.event.name} - {booking.quantity} ticket(s)",
+                f"{settings.FRONTEND_URL}/booking/{booking.reference}?token={booking.access_token}",
+                name=booking.customer_name, email=booking.customer_email or "",
+                contact=f"+91{phone}" if len(phone) == 10 else "",
+            )
+            order["payment_url"] = order.get("short_url")
+        else:
+            order = gateway.create_order(paise, booking.reference)
     except Exception as exc:  # gateway failure: release the hold immediately
         Booking.objects.filter(pk=booking.pk).update(status=Booking.Status.CANCELLED)
         AuditLog.log("booking.gateway_error", target=booking.reference, ip=ip, error=type(exc).__name__)
         raise BookingError("Payment gateway unavailable. Please try again.", "gateway_error") from exc
     payment = Payment.objects.create(booking=booking, razorpay_order_id=order["id"], amount_paise=paise)
+    payment.payment_url = order.get("payment_url")  # not stored; only returned to the guest right now
     AuditLog.log("booking.created", target=booking.reference, ip=ip, quantity=booking.quantity, total=str(booking.total))
     return booking, payment
 
@@ -122,6 +134,19 @@ def reconcile(booking: Booking) -> Booking:
     if booking.status not in (Booking.Status.PENDING, Booking.Status.EXPIRED):
         return booking
     for pay in booking.payments.all():
+        if pay.razorpay_order_id.startswith("plink_"):
+            try:
+                link = gateway.fetch_payment_link(pay.razorpay_order_id)
+            except Exception:  # noqa: BLE001
+                continue
+            if link.get("status") == "paid" and link.get("amount_paid") == pay.amount_paise:
+                pid = next((x.get("payment_id") for x in link.get("payments") or [] if x.get("payment_id")), None)
+                try:
+                    return mark_paid(booking.pk, pid or f"link:{pay.razorpay_order_id}", pay.razorpay_order_id,
+                                     source="reconcile", signature_verified=True)
+                except BookingError:
+                    pass
+            continue
         try:
             items = gateway.order_payments(pay.razorpay_order_id)
         except Exception:  # noqa: BLE001 - gateway down: try again on next poll

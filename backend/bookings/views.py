@@ -76,6 +76,7 @@ class CreateBookingView(APIView):
             "expires_at": booking.expires_at,
             "razorpay": {"key_id": settings.RAZORPAY_KEY_ID, "order_id": payment.razorpay_order_id,
                          "amount_paise": payment.amount_paise},
+            "payment_url": getattr(payment, "payment_url", None),
         }, status=201)
 
 
@@ -187,6 +188,20 @@ def razorpay_webhook(request):
     )
     if not created:
         return JsonResponse({"status": "duplicate_ignored"})
+
+    if event_type == "payment_link.paid":
+        link = payload.get("payload", {}).get("payment_link", {}).get("entity", {})
+        pay_entity = payload.get("payload", {}).get("payment", {}).get("entity", {})
+        payment = Payment.objects.filter(razorpay_order_id=link.get("id")).first() if link.get("id") else None
+        if payment and link.get("amount_paid") == payment.amount_paise:
+            try:
+                services.mark_paid(payment.booking_id, pay_entity.get("id") or f"link:{link['id']}",
+                                   link["id"], source="webhook", signature_verified=True)
+            except services.BookingError:
+                AuditLog.log("webhook.amount_mismatch", target=payment.booking.reference)
+        elif payment:
+            AuditLog.log("webhook.amount_mismatch", target=payment.booking.reference)
+        return JsonResponse({"status": "ok"})
 
     entity = payload.get("payload", {}).get("payment", {}).get("entity", {})
     order_id, payment_id = entity.get("order_id"), entity.get("id")
