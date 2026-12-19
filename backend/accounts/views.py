@@ -30,6 +30,7 @@ def login_required() -> bool:
 class ConfigView(APIView):
     def get(self, request):
         return Response({"login_required": login_required(), "google_client_id": settings.GOOGLE_CLIENT_ID,
+                         "google_enabled": bool(settings.GOOGLE_CLIENT_ID),
                          "phone_verification": bool(settings.REQUIRE_PHONE_VERIFICATION)})
 
 

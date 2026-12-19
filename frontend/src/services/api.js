@@ -73,6 +73,7 @@ export const api = {
     request('/bookings/', { method: 'POST', body: payload, headers: { 'Idempotency-Key': idempotencyKey, ...customerAuth() } }),
   verifyPayment: (reference, payload) =>
     request(`/bookings/${reference}/verify-payment/`, { method: 'POST', body: payload }),
+  findBookings: (email, phone) => request('/bookings/find/', { method: 'POST', body: { email, phone } }),
   getBooking: (reference, token) => request(`/bookings/${reference}/?token=${encodeURIComponent(token)}`),
 }
 

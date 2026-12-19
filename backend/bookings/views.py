@@ -55,16 +55,16 @@ class CreateBookingView(APIView):
         s.is_valid(raise_exception=True)
         d = s.validated_data
         cust = getattr(request.user, "customer", None)
-        if login_required():
-            # Identity comes from the verified account, never from the request body.
-            if cust is None:
-                return err("Please sign in with Google to book.", "login_required", 401)
+        if cust is not None:
+            # Signed in with Google: identity comes from the account, never from the request body.
             if settings.REQUIRE_PHONE_VERIFICATION and not cust.phone_verified:
                 return err("Please verify your mobile number first.", "phone_not_verified", 403)
             if not cust.phone:
                 return err("Please add your mobile number.", "phone_missing", 400)
             name = d.get("name") or cust.name or cust.email.split("@")[0]
             phone, email = cust.phone, cust.email
+        elif login_required():
+            return err("Please sign in with Google to book.", "login_required", 401)
         else:
             if not all(d.get(k) for k in ("name", "phone", "email")):
                 return err("Name, mobile number and email are required.", "missing_details")
@@ -129,6 +129,30 @@ class BookingDetailView(APIView):
         if booking.status == Booking.Status.PENDING:
             booking = services.reconcile(booking)  # picks up payments whose callback/webhook never arrived
         return Response(BookingSerializer(booking, context={"request": request}).data)
+
+
+class FindBookingsView(APIView):
+    """Returning guest who typed their details: BOTH the email and mobile number used must match.
+    Always answers 200 with a (possibly empty) list so it cannot be used to probe who has booked."""
+
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "find"
+
+    def post(self, request):
+        email = str(request.data.get("email", "")).strip().lower()
+        phone = services.normalize_phone(str(request.data.get("phone", "")))
+        out = []
+        if "@" in email and len(phone) == 10:
+            qs = Booking.objects.filter(customer_email__iexact=email, status=Booking.Status.PAID).select_related(
+                "event", "ticket_type").order_by("-paid_at")
+            for b in qs:
+                if services.normalize_phone(b.customer_phone) != phone:
+                    continue
+                out.append({"reference": b.reference, "access_token": b.access_token, "event": b.event.name,
+                            "ticket_type": b.ticket_type.name, "quantity": b.quantity,
+                            "serials": services.serial_range(list(b.tickets.all())), "paid_at": b.paid_at})
+        AuditLog.log("booking.find", ip=client_ip(request), found=len(out))
+        return Response(out)
 
 
 class TicketQRView(APIView):

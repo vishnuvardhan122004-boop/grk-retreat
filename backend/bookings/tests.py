@@ -560,7 +560,7 @@ class AccountTests(Base):
     def test_config_exposes_only_public_values(self):
         r = APIClient().get("/api/v1/auth/config/").json()
         self.assertEqual(r, {"login_required": True, "google_client_id": "test-client.apps.googleusercontent.com",
-                             "phone_verification": True})
+                             "google_enabled": True, "phone_verification": True})
 
     def test_google_login_creates_customer_and_normalises_email(self):
         from accounts.models import Customer
@@ -730,3 +730,53 @@ class GoogleOnlyTests(AccountTests):
         with override_settings(REQUIRE_PHONE_VERIFICATION=True):
             c = self.google()
             self.assertEqual(c.patch("/api/v1/auth/me/", {"phone": "9876543210"}, format="json").status_code, 403)
+
+
+@override_settings(REQUIRE_CUSTOMER_LOGIN=False, REQUIRE_PHONE_VERIFICATION=False,
+                   GOOGLE_CLIENT_ID="test-client.apps.googleusercontent.com")
+class BothOptionsTests(Base):
+    """Guests may sign in with Google OR just type their details; both can find tickets later."""
+
+    def test_config_says_google_optional(self):
+        r = APIClient().get("/api/v1/auth/config/").json()
+        self.assertEqual((r["login_required"], r["google_enabled"]), (False, True))
+
+    def test_typed_details_booking_works_without_login(self):
+        self.assertEqual(self.book(1).status_code, 201)
+
+    def test_typed_details_still_validated(self):
+        r = self.client.post("/api/v1/bookings/", {"ticket_type": self.tt.id, "quantity": 1, "accept_terms": True}, format="json")
+        self.assertEqual((r.status_code, r.json()["error"]["code"]), (400, "missing_details"))
+
+    def test_google_user_booking_uses_account_identity(self):
+        info = {"sub": "g1", "email": "G@Example.com", "name": "G", "email_verified": True, "iss": "accounts.google.com"}
+        with mock.patch("accounts.services.verify_google_credential", return_value=info):
+            s = APIClient().post("/api/v1/auth/google/", {"credential": "x"}, format="json").json()["session"]
+        c = APIClient()
+        c.credentials(HTTP_AUTHORIZATION=f"Bearer {s}")
+        c.patch("/api/v1/auth/me/", {"phone": "9876543210"}, format="json")
+        r = c.post("/api/v1/bookings/", {"ticket_type": self.tt.id, "quantity": 1, "accept_terms": True,
+                                          "email": "spoof@evil.com", "phone": "9000000000", "name": "Z"}, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        b = Booking.objects.get()
+        self.assertEqual((b.customer_email, b.customer_phone), ("g@example.com", "9876543210"))
+
+    def test_find_needs_both_email_and_phone(self):
+        self.pay(self.book(2))
+        ok = self.client.post("/api/v1/bookings/find/", {"email": "A@Example.com", "phone": "+91 98765 43210"}, format="json")
+        r = ok.json()
+        self.assertEqual((ok.status_code, len(r), r[0]["serials"], r[0]["quantity"]), (200, 1, "A1-A2", 2))
+        d = self.client.get(f"/api/v1/bookings/{r[0]['reference']}/?token={r[0]['access_token']}").json()
+        self.assertEqual(d["status"], "paid")
+        for bad in ({"email": "a@example.com", "phone": "9000000000"}, {"email": "other@example.com", "phone": "9876543210"},
+                    {"email": "a@example.com"}, {"phone": "9876543210"}, {}):
+            self.assertEqual(self.client.post("/api/v1/bookings/find/", bad, format="json").json(), [])
+
+    def test_unpaid_not_listed_and_lookup_throttled(self):
+        from rest_framework.throttling import ScopedRateThrottle
+        self.book(1)
+        with mock.patch.dict(ScopedRateThrottle.THROTTLE_RATES, {"find": "3/min"}):
+            codes = [self.client.post("/api/v1/bookings/find/", {"email": "a@example.com", "phone": "9876543210"},
+                                      format="json") for _ in range(5)]
+        self.assertEqual(codes[0].json(), [])
+        self.assertIn(429, [c.status_code for c in codes])

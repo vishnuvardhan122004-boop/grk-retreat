@@ -38,6 +38,7 @@ api = [
     path("auth/phone/verify/", acc.VerifyCodeView.as_view()),
     path("me/bookings/", acc.MyBookingsView.as_view()),
     path("bookings/", b.CreateBookingView.as_view()),
+    path("bookings/find/", b.FindBookingsView.as_view()),
     path("bookings/<str:reference>/", b.BookingDetailView.as_view()),
     path("bookings/<str:reference>/verify-payment/", b.VerifyPaymentView.as_view()),
     path("tickets/<str:ticket_id>/qr.png", b.TicketQRView.as_view()),
