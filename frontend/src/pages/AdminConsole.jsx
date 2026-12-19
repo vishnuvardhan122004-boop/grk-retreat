@@ -5,9 +5,9 @@ import { staffApi, staffSession } from '../services/api'
 import { inr } from '../lib'
 import EditSite from '../components/EditSite'
 
-const TABS = ['Overview', 'Bookings', 'Activity', 'Edit site']
+const TABS = ['Overview', 'Bookings', 'Team', 'Activity', 'Edit site']
 const ts = (v) => (v ? new Date(v).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '-')
-const badge = { paid: 'text-green-300', pending: 'text-amber-300', expired: 'text-neutral-500', failed: 'text-red-300', refund_due: 'text-red-300' }
+const badge = { paid: 'text-green-300', pending: 'text-amber-300', expired: 'text-neutral-500', failed: 'text-red-300' }
 
 export default function AdminConsole() {
   const [session, setSession] = useState(staffSession.get())
@@ -33,6 +33,7 @@ export default function AdminConsole() {
       </div>
       {tab === 'Overview' && <Overview onAuthFail={logout} />}
       {tab === 'Bookings' && <Bookings />}
+      {tab === 'Team' && <Team me={session.username} />}
       {tab === 'Activity' && <Activity />}
       {tab === 'Edit site' && <EditSite />}
     </main>
@@ -71,10 +72,12 @@ function Overview() {
             <Stat l="Revenue" v={inr(d.revenue)} sub={`${d.paid_bookings} paid bookings`} />
             <Stat l="Total bookings" v={d.total_bookings} />
             <Stat l="Guests checked in" v={`${d.checkins.checked_in} / ${d.checkins.issued}`} />
-            <Stat l="Payments ok / failed" v={`${d.payments.successful} / ${d.payments.failed}`} sub={d.refund_due ? `${d.refund_due} refund(s) due` : undefined} />
+            <Stat l="Payments ok / failed" v={`${d.payments.successful} / ${d.payments.failed}`} />
           </div>
           <h2 className="mb-3 mt-8 text-xl text-white">Inventory</h2>
-          <Table head={['Ticket', 'Total', 'Available']} rows={d.inventory.map((i) => [i.ticket_type, i.total, i.available])} />
+          <Table head={['Ticket', 'Online left / total', 'Counter left / total']} rows={d.inventory.map((i) => [i.ticket_type, `${i.available} / ${i.total}`, `${i.offline_available} / ${i.offline_total}`])} />
+          <h2 className="mb-3 mt-8 text-xl text-white">Sales by payment type</h2>
+          <Table head={['Channel', 'Payment', 'Tickets', 'Revenue']} rows={(d.by_channel || []).map((c) => [c.channel, c.payment_method === 'razorpay' ? 'Online' : c.payment_method.toUpperCase(), c.tickets, inr(c.revenue)])} empty="No paid bookings yet." />
           <h2 className="mb-3 mt-8 text-xl text-white">Sales by category</h2>
           <Table head={['Ticket', 'Tickets sold', 'Revenue']} rows={d.sales_by_category.map((c) => [c.ticket_type__name, c.tickets, inr(c.revenue)])} empty="No paid bookings yet." />
         </>
@@ -111,7 +114,7 @@ function Bookings() {
   const cancellable = (d?.results || []).filter((b) => b.status !== 'cancelled')
   const toggle = (ref) => setSel((x) => (x.includes(ref) ? x.filter((r) => r !== ref) : [...x, ref]))
   const bulkCancel = async () => {
-    if (!window.confirm(`Cancel ${sel.length} selected booking(s)? QR codes stop working and seats go back on sale. Refunds must be done in Razorpay.`)) return
+    if (!window.confirm(`Cancel ${sel.length} selected booking(s)? QR codes stop working and seats go back on sale.`)) return
     setBulkBusy(true)
     const failed = []
     for (const ref of sel) {
@@ -136,14 +139,14 @@ function Bookings() {
         <input className="input" placeholder="Search name, phone, email, reference or serial (A12)" value={q} onChange={(e) => setQ(e.target.value)} />
         <select className="input sm:w-48" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1) }} aria-label="Status filter">
           <option value="">All statuses</option>
-          {['paid', 'pending', 'expired', 'failed', 'refund_due', 'cancelled'].map((x) => <option key={x} value={x}>{x}</option>)}
+          {['paid', 'pending', 'expired', 'failed', 'cancelled'].map((x) => <option key={x} value={x}>{x}</option>)}
         </select>
       </div>
       <State s={s} />
       {d && (
         <>
-          <Table head={[<input type="checkbox" aria-label="Select all" checked={cancellable.length > 0 && sel.length === cancellable.length} onChange={(e) => setSel(e.target.checked ? cancellable.map((b) => b.reference) : [])} />, 'Serials', 'Reference', 'Guest', 'Phone', 'Ticket', 'Total', 'Status', 'In', 'Booked', 'Actions']}
-            rows={d.results.map((b) => [b.status === 'cancelled' ? '' : <input type="checkbox" aria-label={`Select ${b.reference}`} checked={sel.includes(b.reference)} onChange={() => toggle(b.reference)} />, <span className="font-mono text-gold">{b.serials || '-'}</span>, <span className="font-mono">{b.reference}</span>, <>{b.name}<br /><span className="text-xs text-neutral-500">{b.email}</span></>, b.phone, `${b.quantity} × ${b.ticket_type}`, inr(b.total), <span className={badge[b.status]}>{b.status}</span>, `${b.admitted}/${b.guests}`, ts(b.created_at), <Actions b={b} onDone={s.reload} />])}
+          <Table head={[<input type="checkbox" aria-label="Select all" checked={cancellable.length > 0 && sel.length === cancellable.length} onChange={(e) => setSel(e.target.checked ? cancellable.map((b) => b.reference) : [])} />, 'Serials', 'Reference', 'Guest', 'Phone', 'Ticket', 'Total', 'Paid via', 'Status', 'In', 'Booked', 'Actions']}
+            rows={d.results.map((b) => [b.status === 'cancelled' ? '' : <input type="checkbox" aria-label={`Select ${b.reference}`} checked={sel.includes(b.reference)} onChange={() => toggle(b.reference)} />, <span className="font-mono text-gold">{b.serials || '-'}</span>, <span className="font-mono">{b.reference}</span>, <>{b.name}<br /><span className="text-xs text-neutral-500">{b.email}</span></>, b.phone, `${b.quantity} × ${b.ticket_type}`, inr(b.total), b.channel === 'offline' ? `Counter · ${b.payment_method.toUpperCase()}` : 'Online', <span className={badge[b.status]}>{b.status}</span>, `${b.admitted}/${b.guests}`, ts(b.created_at), <Actions b={b} onDone={s.reload} />])}
             empty="No bookings match." />
           <div className="mt-4 flex items-center justify-between text-sm text-neutral-400">
             <span>{d.count} booking{d.count === 1 ? '' : 's'}</span>
@@ -163,7 +166,7 @@ function Actions({ b, onDone }) {
   const run = async (action) => {
     const msg = action === 'confirm'
       ? `Confirm booking ${b.reference} and issue ${b.quantity} ticket(s) for ${b.name}? Only do this if the money was received.`
-      : `Cancel booking ${b.reference} (${b.name}, ${b.quantity} ticket(s))? The QR stops working and the seats go back on sale. Any refund must be done in Razorpay.`
+      : `Cancel booking ${b.reference} (${b.name}, ${b.quantity} ticket(s))? The QR stops working and the seats go back on sale.`
     if (!window.confirm(msg)) return
     setBusy(true)
     try { await staffApi.bookingAction(b.reference, action); onDone && onDone() }
@@ -194,6 +197,41 @@ function Activity() {
       {s.data && <Table head={['When', 'Action', 'Who', 'Target', 'Details', 'IP']}
         rows={s.data.map((a) => [ts(a.at), <span className="font-mono text-xs">{a.action}</span>, a.actor || '-', a.target || '-', Object.entries(a.detail || {}).map(([k, v]) => `${k}: ${v}`).join(', ') || '-', a.ip || '-'])}
         empty="No activity yet." />}
+    </>
+  )
+}
+
+function Team({ me }) {
+  const s = useLoad(() => staffApi.team(), [])
+  const [f, setF] = useState({ username: '', password: '', role: 'counter' })
+  const [msg, setMsg] = useState(null)
+  const d = s.data
+  const run = async (fn, ok) => {
+    setMsg(null)
+    try { await fn(); setMsg({ ok: true, t: ok }); s.reload() } catch (e) { setMsg({ ok: false, t: e.message }) }
+  }
+  const reset = (u) => {
+    const pw = window.prompt(`New password for ${u.username} (min 10 characters). They will be signed out.`)
+    if (pw) run(() => staffApi.updateUser(u.id, { password: pw }), `Password changed for ${u.username}.`)
+  }
+  const roleLabel = { admin: 'Admin', staff: 'Gate scanner', counter: 'Counter (sells offline tickets)' }
+  return (
+    <>
+      <p className="mb-4 text-sm text-neutral-400">Each person logs in with their own username and password. Counter accounts use <span className="text-gold">/counter</span> to sell offline tickets, gate accounts use <span className="text-gold">/staff</span> to scan. Up to {d?.max_admins || 3} admin accounts are allowed{d ? ` (${d.admins} in use)` : ''}.</p>
+      {msg && <p role="status" className={`mb-4 text-sm ${msg.ok ? 'text-green-300' : 'text-red-300'}`}>{msg.t}</p>}
+      <State s={s} />
+      {d && <Table head={['Username', 'Role', 'Status', 'Actions']} rows={d.users.map((u) => [u.username + (u.username === me ? ' (you)' : ''), roleLabel[u.role], u.is_active ? <span className="text-green-300">active</span> : <span className="text-neutral-500">disabled</span>,
+        <span className="flex gap-3 whitespace-nowrap"><button className="text-gold underline" onClick={() => reset(u)}>Change password</button>
+          {u.username !== me && <button className="text-red-400 underline" onClick={() => run(() => staffApi.updateUser(u.id, { is_active: !u.is_active }), u.is_active ? `${u.username} disabled.` : `${u.username} enabled.`)}>{u.is_active ? 'Disable' : 'Enable'}</button>}</span>])} />}
+      <h2 className="mb-3 mt-8 text-xl text-white">Add a person</h2>
+      <form className="grid gap-3 sm:grid-cols-4" onSubmit={(e) => { e.preventDefault(); run(async () => { await staffApi.addUser(f); setF({ ...f, username: '', password: '' }) }, 'Account created.') }}>
+        <input className="input" placeholder="Username" value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} />
+        <input className="input" type="password" placeholder="Password (min 10)" autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
+        <select className="input" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })} aria-label="Role">
+          <option value="counter">Counter (sells offline tickets)</option><option value="staff">Gate scanner</option><option value="admin">Admin</option>
+        </select>
+        <button className="btn btn-gold" disabled={!f.username || !f.password}>Create</button>
+      </form>
     </>
   )
 }

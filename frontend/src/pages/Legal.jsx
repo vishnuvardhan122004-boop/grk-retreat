@@ -6,7 +6,7 @@ import { Placeholder } from '../components/Section'
 import { useEvent } from '../hooks/useEvent'
 import { isPlaceholder } from '../lib'
 
-const kinds = { terms: ['Terms & conditions', 'terms_text'], privacy: ['Privacy policy', 'privacy_text'], refund: ['Refund policy', 'refund_policy_text'] }
+const kinds = { terms: ['Terms & conditions', 'terms_text'], privacy: ['Privacy policy', 'privacy_text'] }
 
 export default function Legal({ notFound }) {
   const { kind } = useParams()
@@ -22,6 +22,7 @@ export default function Legal({ notFound }) {
         {event && meta && (
           <>
             <h1 className="text-4xl text-white">{meta[0]}</h1>
+            {kind === 'terms' && <p className="mt-6 border border-gold/40 bg-coal p-4 text-white">All tickets are non-refundable.</p>}
             <div className="mt-8 whitespace-pre-line text-neutral-300">
               {!event[meta[1]] || isPlaceholder(event[meta[1]]) ? <Placeholder>Final text to be supplied by the organiser</Placeholder> : event[meta[1]]}
             </div>

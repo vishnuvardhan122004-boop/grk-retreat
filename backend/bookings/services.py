@@ -141,7 +141,7 @@ def mark_paid(booking_id, razorpay_payment_id, order_id, *, source, signature_ve
     """Idempotent: safe to call from both client verification and webhooks."""
     booking = Booking.objects.select_for_update().get(pk=booking_id)
     payment = Payment.objects.select_for_update().get(booking=booking, razorpay_order_id=order_id)
-    if booking.status in (Booking.Status.PAID, Booking.Status.REFUND_DUE):
+    if booking.status == Booking.Status.PAID:
         return booking
     if payment.amount_paise != int(booking.total * 100):
         raise BookingError("Amount mismatch.", "amount_mismatch")
@@ -151,17 +151,7 @@ def mark_paid(booking_id, razorpay_payment_id, order_id, *, source, signature_ve
     payment.signature_verified = payment.signature_verified or signature_verified
     payment.save()
 
-    tt = TicketType.objects.select_for_update().get(pk=booking.ticket_type_id)
-    now = timezone.now()
-    hold_valid = booking.status == Booking.Status.PENDING and booking.expires_at > now
-    if not hold_valid and tt.sold_or_held(now) + booking.quantity > tt.total_inventory:
-        # Paid after the hold lapsed and inventory is gone: never issue tickets, flag for refund.
-        booking.status = Booking.Status.REFUND_DUE
-        booking.paid_at = timezone.now()
-        booking.save(update_fields=["status", "paid_at"])
-        AuditLog.log("booking.refund_due", target=booking.reference, source=source)
-        return booking
-
+    # Money was received, so tickets are always issued (even if the hold lapsed meanwhile).
     booking.status = Booking.Status.PAID
     booking.paid_at = timezone.now()
     booking.save(update_fields=["status", "paid_at"])
@@ -314,9 +304,12 @@ def admin_confirm(reference, actor, ip=None):
         if booking.status == Booking.Status.CANCELLED:
             raise BookingError("Cancelled bookings cannot be confirmed. Create a new booking instead.", "cancelled")
         tt = TicketType.objects.select_for_update().get(pk=booking.ticket_type_id)
-        already_counted = booking.status == Booking.Status.REFUND_DUE or (
-            booking.status == Booking.Status.PENDING and booking.expires_at > timezone.now())
-        if not already_counted and tt.sold_or_held() + booking.quantity > tt.total_inventory:
+        already_counted = booking.status == Booking.Status.PENDING and booking.expires_at > timezone.now()
+        if booking.channel == Booking.Channel.OFFLINE:
+            over = tt.sold_or_held(channel="offline") + booking.quantity > tt.offline_inventory
+        else:
+            over = tt.sold_or_held() + booking.quantity > tt.total_inventory
+        if not already_counted and over:
             raise BookingError("Not enough tickets left to confirm this booking. Increase stock first.", "sold_out")
         previous = booking.status
         booking.status = Booking.Status.PAID
@@ -349,4 +342,34 @@ def admin_cancel(reference, actor, reason="", ip=None):
         booking.tickets.update(status=Ticket.Status.VOID)
         AuditLog.log("booking.admin_cancelled", actor=actor, target=booking.reference, ip=ip,
                      previous=previous, reason=reason[:200], amount=str(booking.total))
+    return booking
+
+
+def counter_sale(*, seller, ticket_type_id, quantity, name, phone, method, ip=None):
+    """Offline sale at the counter: cash or UPI collected by hand. Issues the same QR ticket as an online booking."""
+    if method not in (Booking.Method.CASH, Booking.Method.UPI):
+        raise BookingError("Choose cash or UPI.", "invalid_method")
+    if not 1 <= quantity <= 50:
+        raise BookingError("Quantity must be between 1 and 50.", "invalid_quantity")
+    with transaction.atomic():
+        tt = TicketType.objects.select_for_update().select_related("event").filter(pk=ticket_type_id).first()
+        if tt is None or not tt.is_active:
+            raise BookingError("This ticket type is not available.", "not_on_sale")
+        if tt.offline_available() < quantity:
+            raise BookingError(f"Only {tt.offline_available()} counter ticket(s) left.", "sold_out")
+        price = compute_price(tt, quantity)
+        price["fee"] = Decimal("0.00")  # the online convenience fee does not apply at the counter
+        price["total"] = price["subtotal"] + price["tax"]
+        now = timezone.now()
+        booking = Booking.objects.create(
+            event=tt.event, ticket_type=tt, quantity=quantity, channel=Booking.Channel.OFFLINE,
+            payment_method=method, sold_by=seller, status=Booking.Status.PAID,
+            customer_name=name, customer_phone=phone, customer_email="", unit_price=tt.price,
+            terms_accepted_at=now, expires_at=now, paid_at=now, **price,
+        )
+        Event.objects.select_for_update().get(pk=booking.event_id)
+        last = Ticket.objects.aggregate(m=Max("serial"))["m"] or 0
+        Ticket.objects.bulk_create([Ticket(booking=booking, serial=last + i) for i in range(1, quantity + 1)])
+        AuditLog.log("booking.counter_sale", actor=seller.username, target=booking.reference, ip=ip,
+                     method=method, quantity=quantity, total=str(booking.total))
     return booking

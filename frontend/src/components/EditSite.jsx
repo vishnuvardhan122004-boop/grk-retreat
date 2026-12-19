@@ -74,7 +74,6 @@ const EVENT_FIELDS = [
   { key: 'max_tickets_per_person', type: 'number', label: 'Max tickets per mobile / email', hint: 'Total one person can hold across all bookings. 0 = no limit.' },
   { key: 'convenience_fee_percent', type: 'number', step: '0.01', label: 'Convenience fee %' },
   { key: 'terms_text', type: 'textarea', rows: 6, label: 'Terms & conditions', wide: true },
-  { key: 'refund_policy_text', type: 'textarea', rows: 4, label: 'Refund policy', wide: true },
   { key: 'privacy_text', type: 'textarea', rows: 4, label: 'Privacy policy', wide: true },
 ]
 
@@ -172,11 +171,12 @@ const SECTIONS = {
   },
   tickets: {
     title: 'Tickets, prices & stock', label: 'ticket type',
-    blank: { name: '', price: '699', total_inventory: 100, min_per_booking: 1, max_per_booking: 10, benefits: '', description: '', is_active: true, order: 0 },
+    blank: { name: '', price: '699', total_inventory: 100, offline_inventory: 0, min_per_booking: 1, max_per_booking: 10, benefits: '', description: '', is_active: true, order: 0 },
     fields: [
       { key: 'name', label: 'Ticket name' },
       { key: 'price', type: 'number', step: '0.01', label: 'Price per ticket (₹)' },
-      { key: 'total_inventory', type: 'number', min: 0, label: 'Total tickets available', hint: 'Cannot go below tickets already sold or held.' },
+      { key: 'total_inventory', type: 'number', min: 0, label: 'Online tickets (website sales)', hint: 'Cannot go below tickets already sold or held online.' },
+      { key: 'offline_inventory', type: 'number', min: 0, label: 'Offline tickets (counter, cash/UPI)', hint: 'Sold on the /counter page. Separate from online stock.' },
       { key: 'max_per_booking', type: 'number', label: 'Max per booking' },
       { key: 'min_per_booking', type: 'number', label: 'Min per booking' },
       { key: 'sale_starts_at', type: 'datetime', label: 'Sales open (blank = now)', nullable: true },

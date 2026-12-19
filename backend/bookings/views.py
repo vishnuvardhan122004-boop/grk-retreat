@@ -18,7 +18,7 @@ from django.contrib.auth import authenticate
 from events.models import Event, TicketType
 
 from . import gateway, services
-from .auth import token_expired
+from .auth import token_expired, is_counter, IsSeller
 from accounts.auth import CustomerAuthentication
 from accounts.views import login_required
 from .models import AuditLog, Booking, Payment, Ticket, WebhookEvent
@@ -223,7 +223,7 @@ class StaffTokenView(APIView):
 
     def post(self, request):
         user = authenticate(username=request.data.get("username"), password=request.data.get("password"))
-        if user is None or not user.is_staff:
+        if user is None or not (user.is_staff or is_counter(user)):
             AuditLog.log("auth.failed", actor=str(request.data.get("username", ""))[:60], ip=client_ip(request))
             return err("Invalid credentials.", "invalid_credentials", 401)
         token, created = Token.objects.get_or_create(user=user)
@@ -231,7 +231,8 @@ class StaffTokenView(APIView):
             token.delete()
             token = Token.objects.create(user=user)
         AuditLog.log("auth.login", actor=user.username, ip=client_ip(request))
-        return Response({"token": token.key, "username": user.username, "is_superuser": user.is_superuser})
+        return Response({"token": token.key, "username": user.username, "is_superuser": user.is_superuser,
+                         "can_scan": user.is_staff, "can_sell": True})
 
 
 class CheckInView(APIView):
@@ -293,7 +294,8 @@ class DashboardView(APIView):
         paid = Booking.objects.filter(status=Booking.Status.PAID)
         by_cat = paid.values("ticket_type__name").annotate(tickets=Sum("quantity"), revenue=Sum("total"))
         inventory = [
-            {"ticket_type": t.name, "total": t.total_inventory, "available": t.available()}
+            {"ticket_type": t.name, "total": t.total_inventory, "available": t.available(),
+             "offline_total": t.offline_inventory, "offline_available": t.offline_available()}
             for t in TicketType.objects.all()
         ]
         pay = Payment.objects.aggregate(
@@ -311,7 +313,8 @@ class DashboardView(APIView):
             "payments": pay,
             "inventory": inventory,
             "checkins": tickets,
-            "refund_due": Booking.objects.filter(status=Booking.Status.REFUND_DUE).count(),
+            "by_channel": list(paid.values("channel", "payment_method").annotate(
+                tickets=Sum("quantity"), revenue=Sum("total"))),
         })
 
 
@@ -328,9 +331,9 @@ class BookingsCSVView(APIView):
         resp = HttpResponse(content_type="text/csv")
         resp["Content-Disposition"] = 'attachment; filename="bookings.csv"'
         w = csv.writer(resp)
-        w.writerow(["reference", "status", "name", "phone", "email", "ticket_type", "quantity", "total", "created_at"])
+        w.writerow(["reference", "status", "channel", "payment", "name", "phone", "email", "ticket_type", "quantity", "total", "created_at"])
         for b in Booking.objects.select_related("ticket_type").iterator():
-            w.writerow([b.reference, b.status, _csv_safe(b.customer_name), _csv_safe(b.customer_phone),
+            w.writerow([b.reference, b.status, b.channel, b.payment_method, _csv_safe(b.customer_name), _csv_safe(b.customer_phone),
                         _csv_safe(b.customer_email), b.ticket_type.name, b.quantity, b.total, b.created_at.isoformat()])
         return resp
 
@@ -361,7 +364,8 @@ class AdminBookingsView(APIView):
         for b in qs[(page - 1) * size: page * size]:
             guests = [t for t in b.tickets.all() if t.status != Ticket.Status.VOID]
             rows.append({
-                "reference": b.reference, "status": b.status, "name": b.customer_name, "phone": b.customer_phone,
+                "reference": b.reference, "status": b.status, "channel": b.channel, "payment_method": b.payment_method,
+                "name": b.customer_name, "phone": b.customer_phone,
                 "email": b.customer_email, "ticket_type": b.ticket_type.name, "quantity": b.quantity,
                 "total": str(b.total), "created_at": b.created_at, "paid_at": b.paid_at,
                 "serials": services.serial_range(guests), "guests": len(guests), "admitted": sum(1 for t in guests if t.status == Ticket.Status.CHECKED_IN),

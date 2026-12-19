@@ -19,7 +19,6 @@ export default function Footer({ event }) {
         <ul className="space-y-2 text-sm text-neutral-400">
           <li><Link className="hover:text-gold" to="/legal/terms">Terms & conditions</Link></li>
           <li><Link className="hover:text-gold" to="/legal/privacy">Privacy policy</Link></li>
-          <li><Link className="hover:text-gold" to="/legal/refund">Refund policy</Link></li>
         </ul>
       </div>
     </footer>

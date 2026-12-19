@@ -24,7 +24,7 @@ class Command(BaseCommand):
                 start_at=datetime(2026, 12, 31, 19, 0, tzinfo=ist),
                 end_at=datetime(2027, 1, 1, 1, 0, tzinfo=ist),
                 venue_name="GRK Retreat", venue_address=PH, min_age=None,
-                terms_text=PH, privacy_text=PH, refund_policy_text=PH,
+                terms_text=PH, privacy_text=PH,
                 is_published=True,
             ),
         )
@@ -34,21 +34,20 @@ class Command(BaseCommand):
         for i, (t, d) in enumerate([
             ("DJ live", "Live DJ set."), ("Unlimited food", "Unlimited food."),
             ("Fire camp", "Fire camp."), ("Cracker show", "Cracker show."),
-            ("Unlimited welcome drinks and starter snacks", "Welcome drinks and starter snacks."),
+            ("Soft drinks and snacks", "Soft drinks and snacks."),
         ]):
             Inclusion.objects.create(event=event, kind="standard", text=t, order=i)
             ProgrammeItem.objects.create(event=event, title=t, description=d, order=i)
         TicketType.objects.create(
             event=event, name="General Admission", price=Decimal("699"), total_inventory=100,
             benefits="\n".join(["DJ live", "Unlimited food", "Fire camp", "Cracker show",
-                                "Unlimited welcome drinks and starter snacks"]),
+                                "Soft drinks and snacks"]),
             description="PLACEHOLDER inventory of 100 - set the real number in admin.",
         )
         policy = {
             "Entry policy": "Open to couples and families.",
             "Alcohol": "Alcohol is strictly prohibited.",
             "Safety & security": "The entire premises are under CCTV surveillance with dedicated security.",
-            "Cancellation & refunds": PH,
         }
         for i, (t, b) in enumerate(policy.items()):
             Rule.objects.create(event=event, title=t, body=b, order=i)

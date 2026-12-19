@@ -16,7 +16,7 @@ Swagger UI: `/api/docs/` · OpenAPI schema: `/api/schema/`
 Log in with the superuser. Open **Events → GRK Retreat** to edit everything on one page:
 event details, **hero carousel / about / gallery images** (upload, set placement and order, hide),
 ticket types (price, inventory, per-booking limits, sale window), programme, inclusions, rules, FAQs,
-tax/fee percentages, legal text and publish/unpublish. **Bookings** shows payments, tickets and refund-due
+tax/fee percentages, legal text and publish/unpublish. **Bookings** shows payments, tickets 
 bookings; **Audit logs** shows security-relevant actions.
 
 ## Frontend API (base `/api/v1/`)
@@ -45,7 +45,8 @@ Errors: `{"error":{"code":"sold_out","message":"…"}}`. The success page must c
 - Prices are computed on the server (ticket price + event tax % + fee %). Client totals are display-only.
 - Unpaid bookings hold stock for `BOOKING_HOLD_MINUTES`; run `python manage.py expire_bookings` every minute (cron).
   Lapsed holds stop counting immediately even before the command runs.
-- Payment arriving after expiry on a sold-out type becomes `refund_due` (no ticket issued) - refund in Razorpay.
+- Payment arriving after the hold expired still issues tickets (money was taken).
+- Counter (offline) sales: `/counter` page, cash or UPI recorded per sale, separate counter stock set per ticket type in the console. Counter accounts are created in the console Team tab (max 3 admin accounts).
 - Configure the Razorpay webhook to `https://<api>/api/v1/payments/razorpay/webhook/` with events
   `payment.captured`, `payment.failed`, `order.paid`, and put its secret in `RAZORPAY_WEBHOOK_SECRET`.
 

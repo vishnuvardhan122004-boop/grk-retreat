@@ -107,6 +107,12 @@ export const staffApi = {
   create: (res, body) => guarded(() => request(`/admin-api/content/${res}/`, { method: 'POST', body, headers: auth(), form: body instanceof FormData })),
   update: (res, id, body) => guarded(() => request(`/admin-api/content/${res}/${id}/`, { method: 'PATCH', body, headers: auth(), form: body instanceof FormData })),
   remove: (res, id) => guarded(() => request(`/admin-api/content/${res}/${id}/`, { method: 'DELETE', headers: auth() })),
+  team: () => guarded(() => request('/admin-api/team/', { headers: auth() })),
+  addUser: (body) => guarded(() => request('/admin-api/team/', { method: 'POST', body, headers: auth() })),
+  updateUser: (id, body) => guarded(() => request(`/admin-api/team/${id}/`, { method: 'PATCH', body, headers: auth() })),
+  counterInfo: () => guarded(() => request('/counter/info/', { headers: auth() })),
+  counterSales: () => guarded(() => request('/counter/sales/', { headers: auth() })),
+  sell: (body) => guarded(() => request('/counter/sell/', { method: 'POST', body, headers: auth() })),
   csv: async () => {
     const res = await request('/admin-api/bookings.csv', { headers: auth(), raw: true })
     const url = URL.createObjectURL(await res.blob())

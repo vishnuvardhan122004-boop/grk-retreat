@@ -23,7 +23,9 @@ export default function Hero({ event }) {
       <div className="absolute inset-0 bg-gradient-to-t from-ink via-ink/50 to-ink/30" aria-hidden />
       <div className="relative mx-auto w-full max-w-6xl px-5">
         <p className="eyebrow fade-up">An exclusive night</p>
-        <h1 className="fade-up mt-4 max-w-3xl text-4xl leading-tight text-white sm:text-6xl lg:text-7xl">{event.name}</h1>
+        <h1 className="fade-up mt-4 max-w-3xl text-4xl leading-tight text-white sm:text-6xl lg:text-7xl">{event.name.split(/(GRK)/).map((w, i) => w === 'GRK'
+          ? <span key={i} className="bg-gradient-to-r from-orange-400 via-rose-500 to-fuchsia-500 bg-clip-text text-transparent">GRK</span>
+          : w)}</h1>
         <p className="fade-up mt-5 max-w-xl text-lg text-neutral-300">{event.tagline || event.description}</p>
         <div className="fade-up mt-6 flex flex-col gap-2 text-neutral-200 sm:flex-row sm:gap-8">
           <span className="flex items-center gap-2"><CalendarDays size={18} className="text-gold" />{fmtDate(event.start_at)}</span>

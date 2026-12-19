@@ -27,10 +27,21 @@ class Booking(models.Model):
         FAILED = "failed", "Payment failed"
         EXPIRED = "expired", "Expired"
         CANCELLED = "cancelled", "Cancelled"
-        REFUND_DUE = "refund_due", "Paid after expiry/sold out - refund due"
-        REFUNDED = "refunded", "Refunded"
+
+    class Channel(models.TextChoices):
+        ONLINE = "online", "Online"
+        OFFLINE = "offline", "Offline (counter)"
+
+    class Method(models.TextChoices):
+        RAZORPAY = "razorpay", "Online (Razorpay)"
+        CASH = "cash", "Cash"
+        UPI = "upi", "UPI"
 
     reference = models.CharField(max_length=20, unique=True, default=new_reference, editable=False)
+    channel = models.CharField(max_length=8, choices=Channel.choices, default=Channel.ONLINE, db_index=True)
+    payment_method = models.CharField(max_length=10, choices=Method.choices, default=Method.RAZORPAY)
+    sold_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                related_name="counter_sales")
     access_token = models.CharField(max_length=64, default=new_access_token, editable=False)
     event = models.ForeignKey(Event, on_delete=models.PROTECT, related_name="bookings")
     ticket_type = models.ForeignKey(TicketType, on_delete=models.PROTECT, related_name="bookings")
@@ -39,7 +50,7 @@ class Booking(models.Model):
     quantity = models.PositiveSmallIntegerField()
     customer_name = models.CharField(max_length=120)
     customer_phone = models.CharField(max_length=20)
-    customer_email = models.EmailField()
+    customer_email = models.EmailField(blank=True)
     unit_price = models.DecimalField(max_digits=10, decimal_places=2)
     subtotal = models.DecimalField(max_digits=10, decimal_places=2)
     tax = models.DecimalField(max_digits=10, decimal_places=2)

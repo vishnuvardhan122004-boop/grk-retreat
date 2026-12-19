@@ -4,6 +4,7 @@ from django.contrib import admin
 from django.urls import include, path, re_path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
+from bookings import counter as c
 from bookings import views as b
 from events.admin_api import EventAdminView, SERIALIZERS, make_viewset
 from accounts import views as acc
@@ -47,6 +48,11 @@ api = [
     path("checkin/", b.CheckInView.as_view()),
     path("checkin/lookup/", b.CheckInLookupView.as_view()),
     path("bookings/<str:reference>/qr.png", b.BookingQRView.as_view()),
+    path("counter/info/", c.CounterInfoView.as_view()),
+    path("counter/sell/", c.CounterSellView.as_view()),
+    path("counter/sales/", c.CounterSalesView.as_view()),
+    path("admin-api/team/", c.TeamView.as_view()),
+    path("admin-api/team/<int:pk>/", c.TeamUserView.as_view()),
     path("admin-api/event/", EventAdminView.as_view()),
     *router.urls,
     path("admin-api/bookings/", b.AdminBookingsView.as_view()),
