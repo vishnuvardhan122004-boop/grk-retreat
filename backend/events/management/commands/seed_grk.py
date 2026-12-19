@@ -37,6 +37,12 @@ class Command(BaseCommand):
             ("Soft drinks and snacks", "Soft drinks and snacks."),
         ]):
             Inclusion.objects.create(event=event, kind="standard", text=t, order=i)
+        for i, (t, d) in enumerate([
+            ("Welcome drinks and snacks", "Welcome drinks and starter snacks."), ("DJ night", "Live DJ set."),
+            ("Entertainment programs", "Entertainment programs."), ("Dinner", "Unlimited food."),
+            ("Fire camp", "Fire camp."), ("Cake cutting", "Cake cutting at midnight."),
+            ("Cracker show", "Cracker show."),
+        ]):
             ProgrammeItem.objects.create(event=event, title=t, description=d, order=i)
         TicketType.objects.create(
             event=event, name="General Admission", price=Decimal("699"), total_inventory=100,

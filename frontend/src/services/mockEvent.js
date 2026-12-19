@@ -13,7 +13,7 @@ export const mockEvent = {
   terms_text: 'PLACEHOLDER - terms to be supplied by the organiser.',
   tax_percent: '0', convenience_fee_percent: '0',
   images: [], experiences: [],
-  programme: ['DJ live', 'Unlimited food', 'Fire camp', 'Cracker show', 'Soft drinks and snacks']
+  programme: ['Welcome drinks and snacks', 'DJ night', 'Entertainment programs', 'Dinner', 'Fire camp', 'Cake cutting', 'Cracker show']
     .map((t, i) => ({ id: i, title: t, description: '', start_time: null, end_time: null, image: null })),
   inclusions: ['DJ live', 'Unlimited food', 'Fire camp', 'Cracker show', 'Soft drinks and snacks']
     .map((t, i) => ({ id: i, kind: 'standard', text: t })),

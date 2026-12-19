@@ -21,6 +21,8 @@ export const FALLBACK_GALLERY = [
 
 const ART = [
   [/cracker|firework|crack/i, 'photo-crackers.jpg'],
+  [/cake/i, 'hero-garden.jpg'],
+  [/entertain/i, 'venue-stage.jpg'],
   [/dj|music|dance/i, 'photo-dj.jpg'],
   [/fire|camp|bonfire/i, 'photo-fire.jpg'],
   [/drink|welcome|mocktail|soft/i, 'photo-drinks.jpg'],
