@@ -6,12 +6,14 @@ import { useEvent } from '../hooks/useEvent'
 import { isPlaceholder } from '../lib'
 
 const DEFAULTS = {
-  terms_text: `1. Entry is by a valid QR ticket only. Each ticket admits one guest; keep your QR safe, it can be scanned once per guest.
-2. All tickets are non-refundable and non-transferable once the event has started.
-3. The event is open to couples and families. Alcohol and outside drinks are strictly prohibited.
-4. The premises are under CCTV surveillance with security on site. Entry may be refused for unsafe or disorderly behaviour.
-5. Fire camp and cracker show areas must be used only as directed by staff. Guests attend at their own risk.
-6. The organiser may change the programme for safety or weather reasons.`,
+  terms_text: `1. Entry is by a valid QR ticket only. Each ticket admits one guest, and the QR can be scanned once per guest.
+2. No alcohol. Bringing alcohol into the venue and consuming it on the premises are strictly prohibited. Anyone found with alcohol will be refused entry or asked to leave.
+3. Your safety: the whole venue is under CCTV surveillance, with security staff and bouncers on duty throughout the event to protect families and women. Guests who misbehave, harass others or create trouble will be removed without refund.
+4. The event is open to couples and families. Parents may bring children below the age of 5.
+   There is no re-entry: once a guest leaves the venue they cannot come back in.
+5. All tickets are non-refundable.
+6. Fire camp and cracker show areas must be used only as directed by staff. Guests attend at their own risk and must follow staff instructions.
+7. The organiser may change the programme for safety or weather reasons.`,
   privacy_text: `We collect your name, mobile number and email only to issue and verify your tickets and to contact you about the event.
 Payments are processed by Razorpay. We never store your card details; Razorpay payment records we receive may include limited payment details such as your UPI ID.
 We do not sell your data. Contact the organiser to ask for your details to be corrected or removed.`,

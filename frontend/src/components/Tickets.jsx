@@ -15,7 +15,7 @@ export default function Tickets({ event }) {
             <div key={t.id} className="flex flex-col border border-gold/40 bg-coal p-7">
               <h3 className="text-2xl text-white">{t.name}</h3>
               <p className="mt-4 font-display text-5xl text-gold">{inr(t.price)}</p>
-              <p className="mt-1 text-xs uppercase tracking-widest text-neutral-500">per person{Number(event.tax_percent) > 0 ? ' + taxes' : ''}</p>
+              <p className="mt-1 text-xs uppercase tracking-widest text-neutral-500">per person</p>
               <ul className="mt-6 flex-1 space-y-3">
                 {t.benefits.map((b) => <li key={b} className="flex gap-3 text-neutral-300"><Check size={18} className="mt-0.5 shrink-0 text-gold" />{b}</li>)}
               </ul>

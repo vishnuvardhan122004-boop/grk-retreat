@@ -151,7 +151,7 @@ export default function Booking() {
           {step === 3 && est && (
             <dl className="space-y-3 border border-white/15 p-6">
               <Row l={`${ticket.name} × ${qty}`} v={inr(est.sub)} />
-              {est.tax > 0 && <Row l={`Taxes (${Number(event.tax_percent)}%)`} v={inr(est.tax)} />}
+              {est.tax > 0 && <Row l={'Additional charges'} v={inr(est.tax)} />}
               {est.fee > 0 && <Row l="Convenience fee" v={inr(est.fee)} />}
               <div className="flex justify-between border-t border-white/15 pt-4 text-xl text-white"><dt>Total payable</dt><dd className="font-display text-gold">{inr(est.total)}</dd></div>
               <p className="text-xs text-neutral-500">The final amount is confirmed by our server when you proceed to payment.</p>
@@ -162,7 +162,7 @@ export default function Booking() {
             <div>
               <div className="max-h-56 overflow-y-auto border border-white/15 p-4 text-sm text-neutral-400">
                 <p className="mb-3 font-semibold text-white">All tickets are non-refundable.</p>
-                <p className="whitespace-pre-line">{!event.terms_text || isPlaceholder(event.terms_text) ? 'Entry is by valid QR ticket only. Tickets are non-refundable. Open to couples and families. Alcohol is strictly prohibited. Full terms are on the Terms page.' : event.terms_text}</p>
+                <p className="whitespace-pre-line">{!event.terms_text || isPlaceholder(event.terms_text) ? 'Entry is by valid QR ticket only. Tickets are non-refundable. Open to couples and families. No alcohol entry or consumption. CCTV, security and bouncers on site. Full terms are on the Terms page.' : event.terms_text}</p>
                 <p className="mt-3"><Link className="text-gold underline" to="/legal/terms" target="_blank">Full terms</Link></p>
               </div>
               <label className="mt-5 flex cursor-pointer items-start gap-3 text-neutral-200">
