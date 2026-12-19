@@ -1,10 +1,12 @@
 import re
+import unicodedata
 
 from rest_framework import serializers
 
 from .models import Booking, Ticket
 
-PHONE_RE = re.compile(r"^\+?[0-9]{10,13}$")
+def _name_ok(v):
+    return v[0].isalpha() and all(c.isalpha() or c in " .'-" or unicodedata.category(c) in ("Mn", "Mc") for c in v)
 
 
 class CreateBookingSerializer(serializers.Serializer):
@@ -16,11 +18,18 @@ class CreateBookingSerializer(serializers.Serializer):
     email = serializers.EmailField(required=False)
     accept_terms = serializers.BooleanField()
 
-    def validate_phone(self, v):
-        v = re.sub(r"[\s-]", "", v)
-        if not PHONE_RE.match(v):
-            raise serializers.ValidationError("Enter a valid mobile number.")
+    def validate_name(self, v):
+        v = re.sub(r"\s+", " ", v).strip()
+        if len(v) < 2 or not _name_ok(v):
+            raise serializers.ValidationError("Enter your full name using letters only (at least 2).")
         return v
+
+    def validate_phone(self, v):
+        from accounts.services import normalize_phone, AccountError
+        try:
+            return normalize_phone(re.sub(r"[\s-]", "", v))
+        except AccountError:
+            raise serializers.ValidationError("Enter a valid 10-digit Indian mobile number (starts with 6-9).")
 
 
 class VerifyPaymentSerializer(serializers.Serializer):

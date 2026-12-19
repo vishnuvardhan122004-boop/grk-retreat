@@ -76,6 +76,12 @@ class BookingTests(Base):
     def test_quantity_limits(self):
         self.assertEqual(self.book(5).status_code, 400)
 
+    def test_field_rules(self):
+        for kw in ({"name": "A"}, {"name": "Asha123"}, {"name": "<b>x</b>"}, {"phone": "5876543210"},
+                   {"phone": "98765"}, {"email": "not-an-email"}):
+            self.assertEqual(self.book(**kw).status_code, 400, kw)
+        self.assertEqual(self.book(name="Mary-Ann O'Neil Jr.", phone="+91 98765-43210").status_code, 201)
+
     def test_invalid_phone(self):
         self.assertEqual(self.book(phone="abc").status_code, 400)
 
@@ -94,7 +100,7 @@ class BookingTests(Base):
 
     def test_idempotency_key_prevents_duplicate(self):
         h = {"HTTP_IDEMPOTENCY_KEY": "abc123"}
-        data = {"ticket_type": self.tt.id, "quantity": 1, "name": "A", "phone": "9876543210",
+        data = {"ticket_type": self.tt.id, "quantity": 1, "name": "Asha", "phone": "9876543210",
                 "email": "a@example.com", "accept_terms": True}
         r1 = self.client.post("/api/v1/bookings/", data, format="json", **h)
         r2 = self.client.post("/api/v1/bookings/", data, format="json", **h)
@@ -489,7 +495,7 @@ class SeniorReviewTests(Base):
 
     def test_idempotency_key_reuse_with_different_payload_rejected(self):
         h = {"HTTP_IDEMPOTENCY_KEY": "k1"}
-        base = {"ticket_type": self.tt.id, "quantity": 1, "name": "A", "phone": "9876543210", "email": "a@example.com", "accept_terms": True}
+        base = {"ticket_type": self.tt.id, "quantity": 1, "name": "Asha", "phone": "9876543210", "email": "a@example.com", "accept_terms": True}
         self.assertEqual(self.client.post("/api/v1/bookings/", base, format="json", **h).status_code, 201)
         self.assertEqual(self.client.post("/api/v1/bookings/", {**base, "quantity": 2}, format="json", **h).status_code, 400)
         self.assertEqual(self.client.post("/api/v1/bookings/", base, format="json", HTTP_IDEMPOTENCY_KEY="x" * 100).status_code, 400)
@@ -756,7 +762,7 @@ class BothOptionsTests(Base):
         c.credentials(HTTP_AUTHORIZATION=f"Bearer {s}")
         c.patch("/api/v1/auth/me/", {"phone": "9876543210"}, format="json")
         r = c.post("/api/v1/bookings/", {"ticket_type": self.tt.id, "quantity": 1, "accept_terms": True,
-                                          "email": "spoof@evil.com", "phone": "9000000000", "name": "Z"}, format="json")
+                                          "email": "spoof@evil.com", "phone": "9000000000", "name": "Zed"}, format="json")
         self.assertEqual(r.status_code, 201, r.content)
         b = Booking.objects.get()
         self.assertEqual((b.customer_email, b.customer_phone), ("g@example.com", "9876543210"))

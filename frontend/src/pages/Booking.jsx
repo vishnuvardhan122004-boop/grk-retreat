@@ -12,7 +12,9 @@ import { openCheckout } from '../services/razorpay'
 import { inr } from '../lib'
 
 const STEPS = ['Ticket', 'Quantity', 'Your details', 'Summary', 'Terms', 'Payment']
-const PHONE = /^\+?[0-9]{10,13}$/
+const PHONE = /^[6-9][0-9]{9}$/
+const NAME = /^\p{L}[\p{L}\p{M} .'-]*$/u
+const tenDigits = (v) => { const d = v.replace(/\D/g, ''); return d.length === 12 && d.startsWith('91') ? d.slice(2) : d.length === 11 && d.startsWith('0') ? d.slice(1) : d }
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export default function Booking() {
@@ -49,9 +51,9 @@ export default function Booking() {
 
   const maxQty = ticket ? Math.min(ticket.max_per_booking, ticket.available) : 1
   const errs = {
-    name: form.name.trim().length < 2 && 'Enter your full name',
-    phone: !PHONE.test(form.phone.replace(/[\s-]/g, '')) && 'Enter a valid mobile number',
-    email: !EMAIL.test(form.email) && 'Enter a valid email address',
+    name: (form.name.trim().length < 2 || !NAME.test(form.name.trim())) && 'Enter your full name — letters only, at least 2 characters',
+    phone: !PHONE.test(tenDigits(form.phone)) && 'Enter a valid 10-digit mobile number starting with 6–9',
+    email: !EMAIL.test(form.email.trim()) && 'Enter a valid email address',
   }
   const detailsOk = useAccount ? (acct.config.phone_verification ? !!acct.customer?.phone_verified : !!acct.customer?.phone) : forced ? false : !errs.name && !errs.phone && !errs.email
 
@@ -75,7 +77,7 @@ export default function Booking() {
       }
       if (!b) {
         const body = useAccount ? { ticket_type: ticket.id, quantity: qty, accept_terms: accepted, name: form.name || acct.customer.name }
-          : { ticket_type: ticket.id, quantity: qty, accept_terms: accepted, ...form, phone: form.phone.replace(/[\s-]/g, '') }
+          : { ticket_type: ticket.id, quantity: qty, accept_terms: accepted, ...form, name: form.name.trim().replace(/\s+/g, ' '), phone: tenDigits(form.phone), email: form.email.trim() }
         b = await api.createBooking(body, idemRef)
         setBooking(b)
         myBookings.add(b.reference, b.access_token)
@@ -158,7 +160,7 @@ export default function Booking() {
               {[['name', 'Full name', 'text', 'name'], ['phone', 'Mobile number', 'tel', 'tel'], ['email', 'Email address', 'email', 'email']].map(([k, label, type, ac]) => (
                 <div key={k}>
                   <label htmlFor={k} className="mb-2 block text-sm text-neutral-400">{label}</label>
-                  <input id={k} className="input" type={type} autoComplete={ac} value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })}
+                  <input id={k} className="input" type={type} autoComplete={ac} inputMode={k === 'phone' ? 'numeric' : undefined} maxLength={k === 'phone' ? 15 : k === 'name' ? 60 : 100} value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })}
                     aria-invalid={touched && !!errs[k]} aria-describedby={`${k}-err`} />
                   {touched && errs[k] && <p id={`${k}-err`} className="mt-1 text-sm text-red-400">{errs[k]}</p>}
                 </div>
