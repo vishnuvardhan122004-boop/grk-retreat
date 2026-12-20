@@ -349,18 +349,38 @@ def _csv_safe(v):
     return "'" + v if v[:1] in "=+-@" else v  # neutralise spreadsheet formula injection
 
 
+def _bookings_csv_response():
+    resp = HttpResponse(content_type="text/csv")
+    resp["Content-Disposition"] = 'attachment; filename="bookings.csv"'
+    w = csv.writer(resp)
+    w.writerow(["reference", "status", "channel", "payment", "name", "phone", "email", "ticket_type", "quantity", "total", "created_at"])
+    for b in Booking.objects.select_related("ticket_type").iterator():
+        w.writerow([b.reference, b.status, b.channel, b.payment_method, _csv_safe(b.customer_name), _csv_safe(b.customer_phone),
+                    _csv_safe(b.customer_email), b.ticket_type.name, b.quantity, b.total, b.created_at.isoformat()])
+    return resp
+
+
 class BookingsCSVView(APIView):
     permission_classes = [IsSuperUser]
 
     def get(self, request):
         AuditLog.log("export.bookings_csv", actor=request.user.username, ip=client_ip(request))
-        resp = HttpResponse(content_type="text/csv")
-        resp["Content-Disposition"] = 'attachment; filename="bookings.csv"'
-        w = csv.writer(resp)
-        w.writerow(["reference", "status", "channel", "payment", "name", "phone", "email", "ticket_type", "quantity", "total", "created_at"])
-        for b in Booking.objects.select_related("ticket_type").iterator():
-            w.writerow([b.reference, b.status, b.channel, b.payment_method, _csv_safe(b.customer_name), _csv_safe(b.customer_phone),
-                        _csv_safe(b.customer_email), b.ticket_type.name, b.quantity, b.total, b.created_at.isoformat()])
+        return _bookings_csv_response()
+
+
+class ClearBookingsView(APIView):
+    """Superuser: delete EVERY booking (and its tickets) so the event starts from zero. Guest accounts, events and
+    ticket types stay. The response is a CSV of what was deleted, so there is always a copy."""
+    permission_classes = [IsSuperUser]
+
+    def post(self, request):
+        if request.data.get("confirm") != "DELETE ALL BOOKINGS":
+            return err('Type DELETE ALL BOOKINGS to confirm.', "confirm_required", 400)
+        resp = _bookings_csv_response()
+        n = Booking.objects.count()
+        Booking.objects.all().delete()  # tickets and payment rows cascade
+        AuditLog.log("bookings.cleared", actor=request.user.username, ip=client_ip(request), deleted=n)
+        resp["X-Deleted"] = str(n)
         return resp
 
 

@@ -61,6 +61,7 @@ api = [
     path("admin-api/activity/", b.AdminActivityView.as_view()),
     path("admin-api/dashboard/", b.DashboardView.as_view()),
     path("admin-api/bookings.csv", b.BookingsCSVView.as_view()),
+    path("admin-api/clear-bookings/", b.ClearBookingsView.as_view()),
 ]
 
 urlpatterns = [

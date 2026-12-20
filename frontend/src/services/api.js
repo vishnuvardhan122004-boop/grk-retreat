@@ -115,5 +115,13 @@ export const staffApi = {
     a.click()
     URL.revokeObjectURL(url)
   },
+  clearBookings: async () => {
+    const res = await request('/admin-api/clear-bookings/', { method: 'POST', body: { confirm: 'DELETE ALL BOOKINGS' }, headers: auth(), raw: true })
+    const url = URL.createObjectURL(await res.blob())
+    const a = Object.assign(document.createElement('a'), { href: url, download: 'deleted-bookings-backup.csv' })
+    a.click()
+    URL.revokeObjectURL(url)
+    return res.headers.get('X-Deleted')
+  },
 }
 

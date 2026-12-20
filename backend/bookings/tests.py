@@ -699,3 +699,20 @@ class DashboardCountsTests(TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["registered_guests"], Customer.objects.count())
         self.assertIn("tickets_booked", r.json())
+
+
+class ClearBookingsTests(Base):
+    def test_clear_requires_confirm_and_keeps_guests(self):
+        from accounts.models import Customer
+        from rest_framework.test import APIClient
+        self.pay(self.book(2))
+        u = get_user_model().objects.create_superuser("boss2", "b@b.com", "pw-12345-xx")
+        c = APIClient(); c.force_authenticate(u)
+        self.assertEqual(c.post("/api/v1/admin-api/clear-bookings/", {}, format="json").status_code, 400)
+        self.assertEqual(Booking.objects.count(), 1)
+        r = c.post("/api/v1/admin-api/clear-bookings/", {"confirm": "DELETE ALL BOOKINGS"}, format="json")
+        self.assertEqual((r.status_code, r["X-Deleted"]), (200, "1"))
+        self.assertIn(b"GRK-", r.content)  # the CSV backup holds the deleted booking
+        self.assertEqual((Booking.objects.count(), Ticket.objects.count()), (0, 0))
+        self.assertTrue(Customer.objects.exists())
+        self.assertEqual(self.tt.available(), 5)
