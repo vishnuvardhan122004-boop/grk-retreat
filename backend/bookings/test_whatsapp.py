@@ -60,3 +60,45 @@ class WhatsAppAlertTests(Base):
         with mock.patch("bookings.whatsapp.requests.post") as post:
             self._paid()
         post.assert_not_called()
+
+
+class WhatsAppGuestTicketTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.event.upi_id = "grk@upi"
+        self.event.save()
+
+    def _confirm(self):
+        from bookings import services
+        d = self.book().json()
+        with self.captureOnCommitCallbacks(execute=True):
+            services.admin_confirm(d["reference"], "boss")
+        return d
+
+    @override_settings(**WA, WHATSAPP_TICKET_TEMPLATE="grk_ticket", PUBLIC_API_URL="https://api.example.com",
+                       FRONTEND_URL="https://grk.example.com")
+    def test_admin_confirm_sends_guest_qr_ticket(self):
+        with mock.patch("bookings.whatsapp.requests.post") as post:
+            post.return_value.status_code = 200
+            d = self._confirm()
+        sent = [c.kwargs["json"] for c in post.call_args_list if c.kwargs["json"]["template"]["name"] == "grk_ticket"]
+        self.assertEqual(len(sent), 1)
+        b = Booking.objects.get()
+        self.assertEqual(sent[0]["to"], "91" + b.customer_phone[-10:])
+        header, body = sent[0]["template"]["components"]
+        self.assertEqual(header["parameters"][0]["image"]["link"],
+                         f"https://api.example.com/api/v1/bookings/{d['reference']}/qr.png?token={d['access_token']}")
+        texts = [p["text"] for p in body["parameters"]]
+        self.assertEqual(texts[0], b.customer_name)
+        self.assertEqual(texts[1], d["reference"])
+        self.assertTrue(texts[2])
+        self.assertEqual(texts[3], f"https://grk.example.com/booking/{d['reference']}?token={d['access_token']}")
+        # the image link really serves the QR once paid
+        self.assertEqual(self.client.get(f"/api/v1/bookings/{d['reference']}/qr.png?token={d['access_token']}").status_code, 200)
+
+    @override_settings(**WA)
+    def test_guest_ticket_off_without_template(self):
+        with mock.patch("bookings.whatsapp.requests.post") as post:
+            post.return_value.status_code = 200
+            self._confirm()
+        post.assert_not_called()

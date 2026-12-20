@@ -23,20 +23,31 @@ def _clean(value) -> str:
 def _numbers() -> list[str]:
     out = []
     for n in settings.WHATSAPP_ALERT_NUMBERS:
-        digits = re.sub(r"\D", "", n)
-        if len(digits) == 10:  # bare Indian mobile number: add the country code
-            digits = "91" + digits
+        digits = _normalise(n)  # a bare 10-digit Indian number gets the 91 country code
         if digits:
             out.append(digits)
     return out
 
 
+def _normalise(n: str) -> str:
+    digits = re.sub(r"\D", "", n or "")
+    return "91" + digits if len(digits) == 10 else digits
+
+
+def configured() -> bool:
+    return bool(settings.WHATSAPP_TOKEN and settings.WHATSAPP_PHONE_NUMBER_ID)
+
+
 def enabled() -> bool:
-    return bool(settings.WHATSAPP_TOKEN and settings.WHATSAPP_PHONE_NUMBER_ID and _numbers())
+    return bool(configured() and _numbers())
 
 
-def send_template(to: str, template: str, params: list) -> bool:
+def send_template(to: str, template: str, params: list, header_image: str | None = None) -> bool:
     url = f"https://graph.facebook.com/{settings.WHATSAPP_API_VERSION}/{settings.WHATSAPP_PHONE_NUMBER_ID}/messages"
+    components = []
+    if header_image:
+        components.append({"type": "header", "parameters": [{"type": "image", "image": {"link": header_image}}]})
+    components.append({"type": "body", "parameters": [{"type": "text", "text": _clean(p)} for p in params]})
     payload = {
         "messaging_product": "whatsapp",
         "to": to,
@@ -44,7 +55,7 @@ def send_template(to: str, template: str, params: list) -> bool:
         "template": {
             "name": template,
             "language": {"code": settings.WHATSAPP_TEMPLATE_LANG},
-            "components": [{"type": "body", "parameters": [{"type": "text", "text": _clean(p)} for p in params]}],
+            "components": components,
         },
     }
     try:
@@ -78,9 +89,13 @@ def notify_payment_claimed(booking) -> None:
     numbers = _numbers()
     template = settings.WHATSAPP_ALERT_TEMPLATE
 
+    _send_after_commit(numbers, template, params)
+
+
+def _send_after_commit(numbers, template, params, header_image=None):
     def send():
         for n in numbers:
-            send_template(n, template, params)
+            send_template(n, template, params, header_image)
 
     def start():
         if settings.WHATSAPP_SYNC:  # tests
@@ -89,3 +104,20 @@ def notify_payment_claimed(booking) -> None:
             threading.Thread(target=send, daemon=True).start()
 
     transaction.on_commit(start)
+
+
+def ticket_params(booking) -> list:
+    """Order must match {{1}}..{{4}} in the guest ticket template."""
+    from .services import serial_range
+
+    link = f"{settings.FRONTEND_URL}/booking/{booking.reference}?token={booking.access_token}"
+    return [booking.customer_name, booking.reference, serial_range(list(booking.tickets.all())), link]
+
+
+def send_guest_ticket(booking) -> None:
+    """After an admin confirms, send the guest their QR ticket (image header) on WhatsApp. Off unless WHATSAPP_TICKET_TEMPLATE is set."""
+    to = _normalise(booking.customer_phone)
+    if not (configured() and settings.WHATSAPP_TICKET_TEMPLATE and to):
+        return
+    image = f"{settings.PUBLIC_API_URL}/api/v1/bookings/{booking.reference}/qr.png?token={booking.access_token}"
+    _send_after_commit([to], settings.WHATSAPP_TICKET_TEMPLATE, ticket_params(booking), header_image=image)

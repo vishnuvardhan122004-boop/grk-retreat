@@ -255,6 +255,8 @@ def admin_confirm(reference, actor, ip=None):
             booking.tickets.filter(status=Ticket.Status.VOID).update(status=Ticket.Status.VALID)
         AuditLog.log("booking.admin_confirmed", actor=actor, target=booking.reference, ip=ip, previous=previous)
         transaction.on_commit(lambda: send_ticket_email(booking))
+        from . import whatsapp
+        whatsapp.send_guest_ticket(booking)
     return booking
 
 

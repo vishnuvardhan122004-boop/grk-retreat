@@ -103,3 +103,7 @@ When a guest taps "I have paid", the backend sends an approved WhatsApp template
 | `WHATSAPP_TEMPLATE_LANG` | `en` | Must match the template's language code exactly |
 
 Template body placeholders, in order: `{{1}}` guest name, `{{2}}` amount (₹), `{{3}}` booking reference, `{{4}}` guest mobile, `{{5}}` UTR (or "not given"). A failed send is only logged and never blocks a booking.
+
+### Guest QR ticket on WhatsApp (optional)
+
+When an admin presses Confirm, the guest's mobile gets the `WHATSAPP_TICKET_TEMPLATE` template (e.g. `grk_ticket`, off when empty). Header: image (the booking's QR, fetched by Meta from `PUBLIC_API_URL`). Body placeholders: `{{1}}` guest name, `{{2}}` booking reference, `{{3}}` ticket numbers, `{{4}}` ticket link. The QR still shows on the website as before.
