@@ -34,6 +34,15 @@ export default function Booking() {
   }, [booking?.upi])
 
   const ticket = useMemo(() => event?.ticket_types.find((t) => t.id === ticketId), [event, ticketId])
+  // Skip the ticket picker when the choice is already made: only one ticket type on sale,
+  // or a ticket chosen on the home page. Guests go straight to Quantity.
+  const buyable = useMemo(() => (event?.ticket_types || []).filter((t) => t.on_sale && t.available > 0), [event])
+  const skipPick = buyable.length === 1 // nothing to go back and change
+  useEffect(() => {
+    if (step !== 0 || !event) return
+    if (buyable.length === 1) { setTicketId(buyable[0].id); setStep(1) }
+    else if (ticket && buyable.some((t) => t.id === ticket.id)) setStep(1)
+  }, [event]) // eslint-disable-line react-hooks/exhaustive-deps
   // DISPLAY-ONLY estimate. The server recalculates the real amount.
   const est = useMemo(() => {
     if (!ticket) return null
@@ -104,7 +113,7 @@ export default function Booking() {
               {event.ticket_types.map((t) => {
                 const off = !t.on_sale || t.available <= 0
                 return (
-                  <button key={t.id} disabled={off} onClick={() => { setTicketId(t.id); setQty(1) }} aria-pressed={ticketId === t.id}
+                  <button key={t.id} disabled={off} onClick={() => { setTicketId(t.id); setQty(1); setMsg(null); setStep(1) }} aria-pressed={ticketId === t.id}
                     className={`flex w-full items-center justify-between border p-5 text-left transition disabled:opacity-40 ${ticketId === t.id ? 'border-gold bg-coal' : 'border-white/15 hover:border-white/40'}`}>
                     <span><span className="block text-xl text-white">{t.name}</span><span className="text-sm text-neutral-500">{off ? 'Unavailable' : `${t.available} available`}</span></span>
                     <span className="font-display text-2xl text-gold">{inr(t.price)}</span>
@@ -190,7 +199,7 @@ export default function Booking() {
         </div>
 
         <div className="mt-10 flex items-center justify-between">
-          {step > 0 && step < 5 || (step === 5 && !booking) ? <button className="flex items-center gap-2 text-neutral-400 hover:text-white" onClick={() => setStep(step - 1)}><ArrowLeft size={18} />Back</button> : <span />}
+          {(step > 0 && step < 5 && !(step === 1 && skipPick)) || (step === 5 && !booking) ? <button className="flex items-center gap-2 text-neutral-400 hover:text-white" onClick={() => setStep(step - 1)}><ArrowLeft size={18} />Back</button> : <span />}
           {step < 5 && <button className="btn btn-gold" disabled={(step === 0 && !ticket) || (step === 2 && (!guest || guest.customer.must_change_password)) || (step === 4 && !accepted)} onClick={next}>Continue</button>}
         </div>
       </main>
