@@ -834,6 +834,13 @@ class UPITests(Base):
         r = self._utr(d2, "123456789012")
         self.assertEqual(r.json()["error"]["code"] if "error" in r.json() else r.status_code, "utr_used" if "error" in r.json() else 400)
 
+    def test_utr_is_optional(self):
+        d = self.book().json()
+        r = self._utr(d, "")
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.json()["awaiting_confirmation"])
+        self.assertIsNone(Booking.objects.get().upi_utr)
+
     def test_awaiting_then_admin_confirm_issues_tickets(self):
         d = self.book().json()
         r = self._utr(d, "123456789012").json()

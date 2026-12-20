@@ -41,7 +41,7 @@ export default function Confirmation() {
                 <Clock className="mx-auto text-gold" size={56} />
                 <h1 className="mt-4 text-3xl text-white">{b.awaiting_confirmation ? 'Payment received, awaiting confirmation' : b.status === 'pending' && new Date(b.expires_at) < new Date() ? 'We have not received your payment' : b.status === 'pending' ? 'Confirming your payment…' : 'Booking not confirmed'}</h1>
                 <p className="mt-2 text-neutral-400">
-                  {b.awaiting_confirmation ? `Transaction ID ${b.upi_utr}. The organiser checks the payment in their bank and confirms your booking, usually within a few hours. Your seats are held and this page updates by itself. Booking ${b.reference}.` : b.status === 'pending' && new Date(b.expires_at) < new Date() ? 'If money was deducted, please contact the organiser with booking ' + b.reference + '. You can book again from the event page.' : b.status === 'pending' ? 'Waiting for the bank. This page updates automatically.' : `Status: ${b.status}.`}
+                  {b.awaiting_confirmation ? `${b.upi_utr ? `Transaction ID ${b.upi_utr}. ` : ""}The organiser checks the payment in their bank and confirms your booking, usually within a few hours. Your seats are held and this page updates by itself. Booking ${b.reference}.` : b.status === 'pending' && new Date(b.expires_at) < new Date() ? 'If money was deducted, please contact the organiser with booking ' + b.reference + '. You can book again from the event page.' : b.status === 'pending' ? 'Waiting for the bank. This page updates automatically.' : `Status: ${b.status}.`}
                 </p>
               </div>
             )}

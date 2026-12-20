@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Minus, Plus } from 'lucide-react'
 import Navbar from '../components/Navbar'
@@ -28,6 +28,12 @@ export default function Booking() {
   const [booking, setBooking] = useState(null)
   const [idem, setIdem] = useState(() => crypto.randomUUID())
   const [utr, setUtr] = useState('')
+  const [qrTick, setQrTick] = useState(0)
+  useEffect(() => {
+    if (!booking?.upi) return
+    const t = setInterval(() => setQrTick((n) => n + 1), 5 * 60 * 1000) // reload the QR every 5 minutes
+    return () => clearInterval(t)
+  }, [booking?.upi])
 
   const ticket = useMemo(() => event?.ticket_types.find((t) => t.id === ticketId), [event, ticketId])
   // DISPLAY-ONLY estimate. The server recalculates the real amount and Razorpay charges that.
@@ -187,14 +193,14 @@ export default function Booking() {
             <div className="space-y-4">
               <p className="text-neutral-300">Pay <strong className="text-gold">{inr(booking.amount)}</strong> with any UPI app, then enter the 12-digit transaction ID (UTR) below.</p>
               <div className="flex flex-col items-center gap-3 border border-gold/40 bg-coal p-5">
-                <img src={booking.upi.qr_url} alt="UPI QR code to pay" className="h-56 w-56 bg-white p-2" />
+                <img src={`${booking.upi.qr_url}&t=${qrTick}`} alt="UPI QR code to pay" className="h-56 w-56 bg-white p-2" />
                 <p className="text-sm text-neutral-400">UPI ID: <span className="font-mono text-white">{booking.upi.upi_id}</span></p>
                 <a href={booking.upi.link} className="btn btn-line !min-h-[40px]">Open my UPI app</a>
               </div>
-              <label className="block text-sm text-neutral-300">UPI transaction ID (UTR, 12 digits)
+              <label className="block text-sm text-neutral-300">UPI transaction ID (UTR, 12 digits) - optional, but it speeds up confirmation
                 <input className="input mt-1" inputMode="numeric" maxLength={12} value={utr} onChange={(e) => setUtr(e.target.value.replace(/\D/g, ''))} placeholder="e.g. 412345678901" />
               </label>
-              <button className="btn btn-gold w-full" disabled={busy || utr.length !== 12} onClick={sendUtr}>{busy ? 'Please wait…' : 'I have paid'}</button>
+              <button className="btn btn-gold w-full" disabled={busy || (utr.length > 0 && utr.length !== 12)} onClick={sendUtr}>{busy ? 'Please wait…' : 'I have paid'}</button>
               <p className="text-xs text-neutral-500">Your seats are held. Your ticket is issued once the organiser confirms the payment in their bank.</p>
             </div>
           )}

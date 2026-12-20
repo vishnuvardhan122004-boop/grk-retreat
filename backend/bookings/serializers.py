@@ -13,7 +13,7 @@ class CreateBookingSerializer(serializers.Serializer):
 
 class SubmitUTRSerializer(serializers.Serializer):
     access_token = serializers.CharField()
-    utr = serializers.CharField(max_length=40)
+    utr = serializers.CharField(max_length=40, required=False, allow_blank=True, default="")
 
 
 class VerifyPaymentSerializer(serializers.Serializer):
@@ -50,7 +50,7 @@ class BookingSerializer(serializers.ModelSerializer):
                   "tickets"]
 
     def get_awaiting_confirmation(self, obj):
-        return obj.status == Booking.Status.PENDING and bool(obj.upi_utr)
+        return obj.status == Booking.Status.PENDING and obj.upi_submitted_at is not None
 
     def get_qr_url(self, obj):
         if obj.status != Booking.Status.PAID:

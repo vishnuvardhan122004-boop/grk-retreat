@@ -95,7 +95,7 @@ class MyBookingsView(CustomerView):
         from bookings.services import serial_range
 
         out = []
-        awaiting = Booking.objects.filter(customer=c, status=Booking.Status.PENDING, upi_utr__isnull=False) \
+        awaiting = Booking.objects.filter(customer=c, status=Booking.Status.PENDING, upi_submitted_at__isnull=False) \
             .select_related("event", "ticket_type").order_by("-created_at")
         for b in awaiting:  # UPI payments the organiser has not confirmed yet
             out.append({"reference": b.reference, "access_token": b.access_token, "event": b.event.name,
