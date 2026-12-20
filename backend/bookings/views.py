@@ -17,12 +17,12 @@ from django.contrib.auth import authenticate
 
 from events.models import Event, TicketType
 
-from . import gateway, services
+from . import services
 from .auth import token_expired, is_counter, IsSeller
 from accounts.auth import CustomerAuthentication
 from accounts.models import Customer
-from .models import AuditLog, Booking, Payment, Ticket, WebhookEvent
-from .serializers import BookingSerializer, CreateBookingSerializer, SubmitUTRSerializer, VerifyPaymentSerializer
+from .models import AuditLog, Booking, Ticket
+from .serializers import BookingSerializer, CreateBookingSerializer, SubmitUTRSerializer
 
 
 def client_ip(request):
@@ -62,64 +62,21 @@ class CreateBookingView(APIView):
         # Identity always comes from the account, never from the request body.
         name, phone, email = cust.name, cust.phone, cust.email
         try:
-            booking, payment = services.create_booking(
+            booking, _ = services.create_booking(
                 ticket_type_id=d["ticket_type"], quantity=d["quantity"], name=name, phone=phone,
                 email=email, accept_terms=d["accept_terms"], customer=cust,
                 idempotency_key=request.headers.get("Idempotency-Key"), ip=client_ip(request),
             )
         except services.BookingError as e:
             return err(e.message, e.code, 409 if e.code == "sold_out" else 400)
-        if payment is None:  # UPI mode: no gateway order; guest pays to the organiser's UPI ID
-            ev = booking.event
-            return Response({
-                "reference": booking.reference, "access_token": booking.access_token, "amount": str(booking.total),
-                "currency": "INR", "expires_at": booking.expires_at,
-                "upi": {"upi_id": services.upi_account(ev)[0], "payee": services.upi_account(ev)[1], "link": services.upi_link(booking),
-                        "qr_url": request.build_absolute_uri(
-                            f"/api/v1/bookings/{booking.reference}/upi-qr.png?token={booking.access_token}")},
-            }, status=201)
+        ev = booking.event
         return Response({
-            "reference": booking.reference,
-            "access_token": booking.access_token,
-            "amount": str(booking.total),
-            "currency": "INR",
-            "expires_at": booking.expires_at,
-            "razorpay": {"key_id": settings.RAZORPAY_KEY_ID, "order_id": payment.razorpay_order_id,
-                         "amount_paise": payment.amount_paise},
-            "payment_url": getattr(payment, "payment_url", None),
-            "cashfree": ({"payment_session_id": payment.cashfree_session, "mode": settings.CASHFREE_ENV}
-                         if getattr(payment, "cashfree_session", None) else None),
+            "reference": booking.reference, "access_token": booking.access_token, "amount": str(booking.total),
+            "currency": "INR", "expires_at": booking.expires_at,
+            "upi": {"upi_id": services.upi_account(ev)[0], "payee": services.upi_account(ev)[1], "link": services.upi_link(booking),
+                    "qr_url": request.build_absolute_uri(
+                        f"/api/v1/bookings/{booking.reference}/upi-qr.png?token={booking.access_token}")},
         }, status=201)
-
-
-class VerifyPaymentView(APIView):
-    """Called by the frontend after Razorpay checkout. The signature is checked server-side;
-    the client's claim of success is never trusted."""
-
-    throttle_classes = [ScopedRateThrottle]
-    throttle_scope = "lookup"
-
-    @extend_schema(request=VerifyPaymentSerializer)
-    def post(self, request, reference):
-        s = VerifyPaymentSerializer(data=request.data)
-        s.is_valid(raise_exception=True)
-        d = s.validated_data
-        booking = get_booking_or_404(reference, d["access_token"])
-        if booking is None:
-            return err("Booking not found.", "not_found", 404)
-        payment = booking.payments.filter(razorpay_order_id=d["razorpay_order_id"]).first()
-        if payment is None:
-            return err("Order does not belong to this booking.", "order_mismatch", 400)
-        if not gateway.verify_payment_signature(d["razorpay_order_id"], d["razorpay_payment_id"],
-                                                d["razorpay_signature"]):
-            AuditLog.log("payment.bad_signature", target=booking.reference, ip=client_ip(request))
-            return err("Payment signature invalid.", "bad_signature", 400)
-        try:
-            booking = services.mark_paid(booking.pk, d["razorpay_payment_id"], d["razorpay_order_id"],
-                                         source="client_verify", signature_verified=True)
-        except services.BookingError as e:
-            return err(e.message, e.code)
-        return Response(BookingSerializer(booking, context={"request": request}).data)
 
 
 class SubmitUTRView(APIView):
@@ -166,8 +123,6 @@ class BookingDetailView(APIView):
         booking = get_booking_or_404(reference, request.query_params.get("token"))
         if booking is None:
             return err("Booking not found.", "not_found", 404)
-        if booking.status == Booking.Status.PENDING:
-            booking = services.reconcile(booking)  # picks up payments whose callback/webhook never arrived
         return Response(BookingSerializer(booking, context={"request": request}).data)
 
 
@@ -210,85 +165,6 @@ class TicketQRView(APIView):
             resp["Content-Disposition"] = f'attachment; filename="{ticket.ticket_id}.png"'
         resp["Cache-Control"] = "private, no-store"
         return resp
-
-
-@csrf_exempt
-def razorpay_webhook(request):
-    """Server-to-server. Authenticated by HMAC signature; processed idempotently by event id."""
-    from django.http import JsonResponse
-
-    if request.method != "POST":
-        return JsonResponse({"error": "method_not_allowed"}, status=405)
-    body = request.body
-    if not gateway.verify_webhook_signature(body, request.headers.get("X-Razorpay-Signature", "")):
-        AuditLog.log("webhook.bad_signature", ip=client_ip(request))
-        return JsonResponse({"error": "bad_signature"}, status=400)
-    try:
-        payload = json.loads(body)
-    except ValueError:
-        return JsonResponse({"error": "bad_json"}, status=400)
-    event_id = request.headers.get("X-Razorpay-Event-Id") or payload.get("id") or ""
-    event_type = payload.get("event", "")
-    if not event_id:
-        return JsonResponse({"error": "missing_event_id"}, status=400)
-    _, created = WebhookEvent.objects.get_or_create(
-        event_id=event_id, defaults={"event_type": event_type, "payload": payload}
-    )
-    if not created:
-        return JsonResponse({"status": "duplicate_ignored"})
-
-    if event_type == "payment_link.paid":
-        link = payload.get("payload", {}).get("payment_link", {}).get("entity", {})
-        pay_entity = payload.get("payload", {}).get("payment", {}).get("entity", {})
-        payment = Payment.objects.filter(razorpay_order_id=link.get("id")).first() if link.get("id") else None
-        if payment and link.get("amount_paid") == payment.amount_paise:
-            try:
-                services.mark_paid(payment.booking_id, pay_entity.get("id") or f"link:{link['id']}",
-                                   link["id"], source="webhook", signature_verified=True)
-            except services.BookingError:
-                AuditLog.log("webhook.amount_mismatch", target=payment.booking.reference)
-        elif payment:
-            AuditLog.log("webhook.amount_mismatch", target=payment.booking.reference)
-        return JsonResponse({"status": "ok"})
-
-    entity = payload.get("payload", {}).get("payment", {}).get("entity", {})
-    order_id, payment_id = entity.get("order_id"), entity.get("id")
-    payment = Payment.objects.filter(razorpay_order_id=order_id).first() if order_id else None
-    if payment:
-        if event_type in ("payment.captured", "order.paid"):
-            if entity.get("amount") == payment.amount_paise:
-                try:
-                    services.mark_paid(payment.booking_id, payment_id, order_id, source="webhook",
-                                       signature_verified=True)
-                except services.BookingError:
-                    AuditLog.log("webhook.amount_mismatch", target=payment.booking.reference)
-            else:
-                AuditLog.log("webhook.amount_mismatch", target=payment.booking.reference)
-        elif event_type == "payment.failed":
-            services.mark_failed(order_id, payment_id)
-    return JsonResponse({"status": "ok"})
-
-
-@csrf_exempt
-def cashfree_webhook(request):
-    """Cashfree server-to-server. Signature checked, then the order is re-fetched from Cashfree before any ticket."""
-    from django.http import JsonResponse
-
-    if request.method != "POST":
-        return JsonResponse({"error": "method_not_allowed"}, status=405)
-    body = request.body
-    if not gateway.verify_cashfree_webhook(body, request.headers.get("x-webhook-signature", ""),
-                                           request.headers.get("x-webhook-timestamp", "")):
-        AuditLog.log("webhook.bad_signature", ip=client_ip(request))
-        return JsonResponse({"error": "bad_signature"}, status=400)
-    try:
-        order_id = json.loads(body).get("data", {}).get("order", {}).get("order_id")
-    except ValueError:
-        return JsonResponse({"error": "bad_json"}, status=400)
-    payment = Payment.objects.filter(razorpay_order_id=order_id).select_related("booking").first() if order_id else None
-    if payment:
-        services.cashfree_confirm(payment.booking, payment, source="webhook")
-    return JsonResponse({"status": "ok"})
 
 
 class StaffTokenView(APIView):
@@ -391,10 +267,6 @@ def build_alerts():
     if late:
         add("amber", f"{late} expired booking{'s' if late != 1 else ''} have a UPI transaction ID. If the money arrived, confirm them.", "Bookings", "expired")
 
-    recent_failed = Payment.objects.filter(status=Payment.Status.FAILED, updated_at__gte=now - timedelta(hours=24)).count()
-    if recent_failed:
-        add("amber", f"{recent_failed} failed online payment{'s' if recent_failed != 1 else ''} in the last 24 hours.", "Activity")
-
     # Stock
     for t in TicketType.objects.filter(is_active=True):
         left = t.available()
@@ -419,17 +291,8 @@ def build_alerts():
         add("red", "The event is not published, so guests cannot see or book it.", "Edit site")
     if not TicketType.objects.filter(event=ev, is_active=True).exists():
         add("red", "No active ticket type. Guests cannot book.", "Edit site")
-    mode = settings.PAYMENT_MODE
-    if mode == "upi" and not services.upi_account(ev)[0]:
-        add("red", "Payment mode is UPI but no UPI ID is set. Guests cannot pay.", "Edit site")
-    if mode in ("checkout", "link") and not (settings.RAZORPAY_KEY_ID and settings.RAZORPAY_KEY_SECRET):
-        add("red", "Razorpay keys are missing, so online payment will fail.")
-    if mode == "cashfree" and not (settings.CASHFREE_APP_ID and settings.CASHFREE_SECRET_KEY):
-        add("red", "Cashfree keys are missing, so online payment will fail.")
-    if mode == "cashfree" and settings.CASHFREE_ENV != "production":
-        add("amber", "Cashfree is in test (sandbox) mode. Real payments will not work.")
-    if mode in ("checkout", "link") and settings.RAZORPAY_KEY_ID.startswith("rzp_test"):
-        add("amber", "Razorpay is using test keys. Real payments will not work.")
+    if not services.upi_account(ev)[0]:
+        add("red", "No UPI ID is set, so guests cannot pay. Set UPI_ID or the event UPI field.", "Edit site")
     for field, label in [("contact_phone", "contact phone"), ("contact_email", "contact email"), ("venue_address", "venue address"),
                          ("map_embed_url", "map"), ("instagram_url", "Instagram link")]:
         v = getattr(ev, field) or ""
@@ -461,10 +324,6 @@ class DashboardView(APIView):
              "offline_total": t.offline_inventory, "offline_available": t.offline_available()}
             for t in TicketType.objects.all()
         ]
-        pay = Payment.objects.aggregate(
-            successful=Count("id", filter=Q(status=Payment.Status.CAPTURED)),
-            failed=Count("id", filter=Q(status=Payment.Status.FAILED)),
-        )
         tickets = Ticket.objects.aggregate(
             issued=Count("id"), checked_in=Count("id", filter=Q(status=Ticket.Status.CHECKED_IN))
         )
@@ -473,9 +332,10 @@ class DashboardView(APIView):
             "paid_bookings": paid.count(),
             "revenue": paid.aggregate(s=Sum("total"))["s"] or 0,
             "sales_by_category": list(by_cat),
-            "payments": pay,
             "inventory": inventory,
             "checkins": tickets,
+            "pending_confirmations": Booking.objects.filter(
+                status=Booking.Status.PENDING, upi_submitted_at__isnull=False).count(),
             "registered_guests": Customer.objects.count(),
             "tickets_booked": paid.aggregate(n=Sum("quantity"))["n"] or 0,
             "by_channel": list(paid.values("channel", "payment_method").annotate(

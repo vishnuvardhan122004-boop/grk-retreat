@@ -121,7 +121,7 @@ REST_FRAMEWORK = {
 
 SPECTACULAR_SETTINGS = {
     "TITLE": "GRK Retreat Booking API",
-    "DESCRIPTION": "Event content, ticketing, Razorpay payments and check-in.",
+    "DESCRIPTION": "Event content, ticketing, UPI payments and check-in.",
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
 }
@@ -134,17 +134,9 @@ CORS_ALLOW_HEADERS = (*default_headers, "idempotency-key")
 CSRF_TRUSTED_ORIGINS = env("CSRF_TRUSTED_ORIGINS")
 
 # --- Payments (never hardcode; set via environment) ---
-RAZORPAY_KEY_ID = env("RAZORPAY_KEY_ID", default="")
-RAZORPAY_KEY_SECRET = env("RAZORPAY_KEY_SECRET", default="")
-RAZORPAY_WEBHOOK_SECRET = env("RAZORPAY_WEBHOOK_SECRET", default="")
-# "checkout" = Razorpay popup on our site; "link" = guest pays on a Razorpay-hosted Payment Link page.
-PAYMENT_MODE = env("PAYMENT_MODE", default="checkout")  # checkout | link | cashfree
 UPI_ID = env("UPI_ID", default="")  # used when the event has no UPI ID set in admin
 UPI_PAYEE_NAME = env("UPI_PAYEE_NAME", default="")
 UPI_HOLD_HOURS = env.int("UPI_HOLD_HOURS", default=48)  # seats stay held this long after the guest sends a UTR
-CASHFREE_APP_ID = env("CASHFREE_APP_ID", default="")
-CASHFREE_SECRET_KEY = env("CASHFREE_SECRET_KEY", default="")
-CASHFREE_ENV = env("CASHFREE_ENV", default="sandbox")  # sandbox | production
 PUBLIC_API_URL = env("PUBLIC_API_URL", default="https://api-production-c34750df.up.railway.app").rstrip("/")
 BOOKING_HOLD_MINUTES = env.int("BOOKING_HOLD_MINUTES", default=15)
 TICKET_SIGNING_SALT = "grk-ticket-qr"

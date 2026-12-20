@@ -12,8 +12,7 @@ from django.utils import timezone
 
 from events.models import Event, TicketType
 
-from . import gateway
-from .models import AuditLog, Booking, Payment, Ticket
+from .models import AuditLog, Booking, Ticket
 
 TWO = Decimal("0.01")
 
@@ -34,11 +33,9 @@ def compute_price(ticket_type: TicketType, quantity: int) -> dict:
 
 
 def expire_stale_bookings(now=None) -> int:
-    """Release lapsed holds. Anything that might have been paid is reconciled with Razorpay first."""
+    """Release lapsed holds."""
     now = now or timezone.now()
     lapsed = Booking.objects.filter(status=Booking.Status.PENDING, expires_at__lte=now)
-    for b in lapsed.prefetch_related("payments")[:50]:
-        reconcile(b)
     return Booking.objects.filter(status=Booking.Status.PENDING, expires_at__lte=now).update(
         status=Booking.Status.EXPIRED
     )
@@ -102,147 +99,11 @@ def create_booking(*, ticket_type_id, quantity, name, phone, email, accept_terms
     booking, created = _reserve(ticket_type_id=ticket_type_id, quantity=quantity, name=name, phone=phone,
                                 email=email, accept_terms=accept_terms, idempotency_key=idempotency_key,
                                 customer=customer)
-    if settings.PAYMENT_MODE == "upi":
-        if created:
-            Booking.objects.filter(pk=booking.pk).update(payment_method=Booking.Method.UPI)
-            AuditLog.log("booking.created", target=booking.reference, ip=ip, quantity=booking.quantity,
-                         total=str(booking.total), mode="upi")
-        return booking, None
-    if not created:
-        existing = booking.payments.first()
-        if existing is None:
-            raise BookingError("That attempt did not start. Please try again.", "gateway_error")
-        return booking, existing
-    # The Razorpay call happens OUTSIDE the transaction so no DB lock/connection is held during network I/O.
-    paise = int(booking.total * 100)
-    try:
-        if settings.PAYMENT_MODE == "cashfree":
-            phone = normalize_phone(booking.customer_phone)
-            cf = gateway.cashfree_create_order(
-                f"cf_{booking.reference}", paise, f"c{booking.customer_id or booking.pk}", booking.customer_name,
-                booking.customer_email or "", phone,
-                f"{settings.FRONTEND_URL}/booking/{booking.reference}?token={booking.access_token}",
-                f"{settings.PUBLIC_API_URL}/api/v1/payments/cashfree/webhook/",
-            )
-            order = {"id": cf["order_id"], "cashfree_session": cf["payment_session_id"]}
-        elif settings.PAYMENT_MODE == "link":
-            # Hosted page on Razorpay's domain; the id is stored in the order-id column (plink_...).
-            phone = normalize_phone(booking.customer_phone) if getattr(booking, "customer_phone", "") else ""
-            order = gateway.create_payment_link(
-                paise, booking.reference, f"{booking.event.name} - {booking.quantity} ticket(s)",
-                f"{settings.FRONTEND_URL}/booking/{booking.reference}?token={booking.access_token}",
-                name=booking.customer_name, email=booking.customer_email or "",
-                contact=f"+91{phone}" if len(phone) == 10 else "",
-            )
-            order["payment_url"] = order.get("short_url")
-        else:
-            order = gateway.create_order(paise, booking.reference)
-    except Exception as exc:  # gateway failure: release the hold immediately
-        # Free the idempotency key too, so the guest's retry starts a fresh booking instead of the dead one.
-        Booking.objects.filter(pk=booking.pk).update(status=Booking.Status.CANCELLED, idempotency_key=None)
-        detail = str(exc)[:200] if isinstance(exc, gateway.GatewayError) else type(exc).__name__
-        AuditLog.log("booking.gateway_error", target=booking.reference, ip=ip, error=detail)
-        raise BookingError(
-            "Payment gateway unavailable. Please try again." + (f" ({detail})" if isinstance(exc, gateway.GatewayError) else ""),
-            "gateway_error") from exc
-    payment = Payment.objects.create(booking=booking, razorpay_order_id=order["id"], amount_paise=paise)
-    payment.payment_url = order.get("payment_url")  # not stored; only returned to the guest right now
-    payment.cashfree_session = order.get("cashfree_session")
-    AuditLog.log("booking.created", target=booking.reference, ip=ip, quantity=booking.quantity, total=str(booking.total))
-    return booking, payment
-
-
-def reconcile(booking: Booking) -> Booking:
-    """Recover from a lost browser callback/webhook: ask Razorpay whether the order was actually paid."""
-    if booking.status not in (Booking.Status.PENDING, Booking.Status.EXPIRED):
-        return booking
-    for pay in booking.payments.all():
-        if pay.razorpay_order_id.startswith("cf_"):
-            if cashfree_confirm(booking, pay, source="reconcile"):
-                return Booking.objects.get(pk=booking.pk)
-            continue
-        if pay.razorpay_order_id.startswith("plink_"):
-            try:
-                link = gateway.fetch_payment_link(pay.razorpay_order_id)
-            except Exception:  # noqa: BLE001
-                continue
-            if link.get("status") == "paid" and link.get("amount_paid") == pay.amount_paise:
-                pid = next((x.get("payment_id") for x in link.get("payments") or [] if x.get("payment_id")), None)
-                try:
-                    return mark_paid(booking.pk, pid or f"link:{pay.razorpay_order_id}", pay.razorpay_order_id,
-                                     source="reconcile", signature_verified=True)
-                except BookingError:
-                    pass
-            continue
-        try:
-            items = gateway.order_payments(pay.razorpay_order_id)
-        except Exception:  # noqa: BLE001 - gateway down: try again on next poll
-            continue
-        for item in items:
-            if item.get("status") == "captured" and item.get("amount") == pay.amount_paise:
-                try:
-                    return mark_paid(booking.pk, item["id"], pay.razorpay_order_id, source="reconcile",
-                                     signature_verified=True)
-                except BookingError:
-                    pass
-    return Booking.objects.get(pk=booking.pk)
-
-
-def cashfree_confirm(booking: Booking, pay: Payment, *, source: str) -> bool:
-    """Ask Cashfree (server to server) whether the order is paid; never trusts the browser or webhook body."""
-    try:
-        order = gateway.cashfree_fetch_order(pay.razorpay_order_id)
-        if order.get("order_status") != "PAID" or round(float(order.get("order_amount", 0)) * 100) != pay.amount_paise:
-            return False
-        items = gateway.cashfree_order_payments(pay.razorpay_order_id)
-    except Exception:  # noqa: BLE001 - gateway down: next poll retries
-        return False
-    ok = next((i for i in items if i.get("payment_status") == "SUCCESS"), None)
-    pid = str(ok["cf_payment_id"]) if ok and ok.get("cf_payment_id") else f"cf:{pay.razorpay_order_id}"
-    try:
-        mark_paid(booking.pk, pid, pay.razorpay_order_id, source=source, signature_verified=True)
-    except BookingError:
-        return False
-    return True
-
-
-@transaction.atomic
-def mark_paid(booking_id, razorpay_payment_id, order_id, *, source, signature_verified=False):
-    """Idempotent: safe to call from both client verification and webhooks."""
-    booking = Booking.objects.select_for_update().get(pk=booking_id)
-    payment = Payment.objects.select_for_update().get(booking=booking, razorpay_order_id=order_id)
-    if booking.status == Booking.Status.PAID:
-        return booking
-    if payment.amount_paise != int(booking.total * 100):
-        raise BookingError("Amount mismatch.", "amount_mismatch")
-
-    payment.razorpay_payment_id = razorpay_payment_id
-    payment.status = Payment.Status.CAPTURED
-    payment.signature_verified = payment.signature_verified or signature_verified
-    payment.save()
-
-    # Money was received, so tickets are always issued (even if the hold lapsed meanwhile).
-    booking.status = Booking.Status.PAID
-    booking.paid_at = timezone.now()
-    booking.save(update_fields=["status", "paid_at"])
-    # Sequential serials (A1, A2, ...). Serialised by locking the event row; unique constraint is the backstop.
-    Event.objects.select_for_update().get(pk=booking.event_id)
-    last = Ticket.objects.aggregate(m=Max("serial"))["m"] or 0
-    Ticket.objects.bulk_create(
-        [Ticket(booking=booking, serial=last + i) for i in range(1, booking.quantity + 1)]
-    )
-    AuditLog.log("booking.paid", target=booking.reference, source=source)
-    transaction.on_commit(lambda: send_ticket_email(booking))
-    return booking
-
-
-def mark_failed(order_id, payment_id=None):
-    payment = Payment.objects.filter(razorpay_order_id=order_id).select_related("booking").first()
-    if payment and payment.booking.status == Booking.Status.PENDING and payment.status != Payment.Status.CAPTURED:
-        payment.status = Payment.Status.FAILED
-        payment.save(update_fields=["status", "updated_at"])
-        # Booking stays PENDING until expiry so the customer can retry the same order.
-        AuditLog.log("payment.failed", target=payment.booking.reference)
+    if created:
+        Booking.objects.filter(pk=booking.pk).update(payment_method=Booking.Method.UPI)
+        AuditLog.log("booking.created", target=booking.reference, ip=ip, quantity=booking.quantity,
+                     total=str(booking.total), mode="upi")
+    return booking, None
 
 
 # ---- QR / check-in ----
