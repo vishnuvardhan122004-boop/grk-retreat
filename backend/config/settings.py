@@ -141,6 +141,16 @@ PUBLIC_API_URL = env("PUBLIC_API_URL", default="https://api-production-c34750df.
 BOOKING_HOLD_MINUTES = env.int("BOOKING_HOLD_MINUTES", default=15)
 TICKET_SIGNING_SALT = "grk-ticket-qr"
 
+# --- WhatsApp alerts (optional): Meta WhatsApp Cloud API. Off until the token, phone number ID and numbers are set. ---
+WHATSAPP_TOKEN = env("WHATSAPP_TOKEN", default="")  # permanent system-user token; secret
+WHATSAPP_PHONE_NUMBER_ID = env("WHATSAPP_PHONE_NUMBER_ID", default="")
+WHATSAPP_ALERT_NUMBERS = env.list("WHATSAPP_ALERT_NUMBERS", default=[])  # admin numbers, comma separated, e.g. 919876543210
+WHATSAPP_ALERT_TEMPLATE = env("WHATSAPP_ALERT_TEMPLATE", default="grk_payment_alert")
+WHATSAPP_TICKET_TEMPLATE = env("WHATSAPP_TICKET_TEMPLATE", default="")  # guest QR ticket on admin confirm; off when empty
+WHATSAPP_TEMPLATE_LANG = env("WHATSAPP_TEMPLATE_LANG", default="en")
+WHATSAPP_API_VERSION = env("WHATSAPP_API_VERSION", default="v23.0")
+WHATSAPP_SYNC = False  # tests send inline instead of in a background thread
+
 # --- Email (optional): set EMAIL_HOST etc. to send ticket links. Without it, no email is sent. ---
 EMAIL_HOST = env("EMAIL_HOST", default="")
 EMAIL_PORT = env.int("EMAIL_PORT", default=587)
