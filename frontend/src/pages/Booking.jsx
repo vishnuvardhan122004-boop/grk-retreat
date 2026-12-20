@@ -39,7 +39,7 @@ export default function Booking() {
     if (!ticket) return null
     const sub = Number(ticket.price) * qty
     const tax = (sub * Number(event.tax_percent)) / 100
-    const fee = (sub * Number(event.convenience_fee_percent)) / 100
+    const fee = (sub * Number(event.convenience_fee_percent)) / 100 + Number(event.platform_fee || 0)
     return { sub, tax, fee, total: sub + tax + fee }
   }, [ticket, qty, event])
 
@@ -144,7 +144,7 @@ export default function Booking() {
             <dl className="space-y-3 border border-white/15 p-6">
               <Row l={`${ticket.name} × ${qty}`} v={inr(est.sub)} />
               {est.tax > 0 && <Row l={'Additional charges'} v={inr(est.tax)} />}
-              {est.fee > 0 && <Row l="Convenience fee" v={inr(est.fee)} />}
+              {est.fee > 0 && <Row l="Platform fee" v={inr(est.fee)} />}
               <div className="flex justify-between border-t border-white/15 pt-4 text-xl text-white"><dt>Total payable</dt><dd className="font-display text-gold">{inr(est.total)}</dd></div>
               <p className="text-xs text-neutral-500">The final amount is confirmed by our server when you proceed to payment.</p>
             </dl>
