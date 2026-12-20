@@ -106,6 +106,11 @@ function Overview() {
       <div className="mb-4 flex gap-3">
         <button className="btn btn-line !min-h-[40px]" onClick={s.reload}><RefreshCw size={14} />Refresh</button>
         <button className="btn btn-line !min-h-[40px]" onClick={() => staffApi.csv()}><Download size={14} />Export CSV</button>
+        <button className="btn btn-line !min-h-[40px] !border-red-400/60 !text-red-300" onClick={async () => {
+          if (!window.confirm('Delete EVERY booking and ticket so the event starts from zero? A backup CSV will download first. This cannot be undone.')) return
+          if (window.prompt('Type DELETE ALL BOOKINGS to confirm') !== 'DELETE ALL BOOKINGS') return
+          try { const n = await staffApi.clearBookings(); window.alert(`Deleted ${n} bookings. Your backup CSV was downloaded.`); s.reload() } catch (e) { window.alert(e.message) }
+        }}>Clear all bookings</button>
       </div>
       <State s={s} />
       {d && (
