@@ -45,6 +45,11 @@ export default function Confirmation() {
                 </p>
               </div>
             )}
+            {b.awaiting_confirmation && (
+              <p className="mt-6 border border-gold/40 bg-coal p-4 text-center text-neutral-200">
+                For more, please contact: <a className="text-gold" href="tel:+919346105903">+91 93461 05903</a> and <a className="text-gold" href="tel:+919008655227">+91 9008655227</a>
+              </p>
+            )}
             <div className="mt-8 border border-white/15 p-6 text-neutral-300">
               <p>{b.quantity} × {b.ticket_type} · {b.event}</p>
               <p className="mt-1">Total: <span className="text-gold">{inr(b.total)}</span></p>

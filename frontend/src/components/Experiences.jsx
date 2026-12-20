@@ -3,7 +3,8 @@ import { artFor, posFor } from '../assets'
 
 export default function Experiences({ event }) {
   // Use admin-defined experiences; otherwise derive from the confirmed programme.
-  const items = event.experiences.length ? event.experiences : event.programme.map((p) => ({ ...p, details: '' }))
+  const all = event.experiences.length ? event.experiences : event.programme.map((p) => ({ ...p, details: '' }))
+  const items = all.filter((x) => x.title.trim().toLowerCase() !== 'entertainment programs') // organiser asked to hide this card
   if (!items.length) return null
   return (
     <Section id="experiences" eyebrow="Included in your ticket" title="What awaits you">
