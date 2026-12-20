@@ -117,7 +117,7 @@ function Overview() {
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             <Stat l="Revenue" v={inr(d.revenue)} sub={`${d.paid_bookings} paid bookings`} />
-            <Stat l="Total bookings" v={d.total_bookings} />
+            <Stat l="Total bookings" v={d.total_bookings} sub={d.bookings_by_status && `${d.bookings_by_status.pending} awaiting payment · ${d.bookings_by_status.expired + d.bookings_by_status.failed + d.bookings_by_status.cancelled} expired/cancelled`} />
             <Stat l="Guests checked in" v={`${d.checkins.checked_in} / ${d.checkins.issued}`} />
             <Stat l="Pending UPI confirms" v={d.pending_confirmations ?? 0} />
           </div>
