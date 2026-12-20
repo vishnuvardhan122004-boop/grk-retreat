@@ -325,6 +325,8 @@ def submit_utr(booking: Booking, utr: str, ip=None) -> Booking:
         b.expires_at = now + timedelta(hours=settings.UPI_HOLD_HOURS)
         b.save(update_fields=["upi_utr", "upi_submitted_at", "expires_at"])
         AuditLog.log("payment.utr_submitted", target=b.reference, ip=ip, utr=utr, total=str(b.total))
+        from . import whatsapp
+        whatsapp.notify_payment_claimed(b)
     return b
 
 

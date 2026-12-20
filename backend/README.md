@@ -89,3 +89,17 @@ a one-time temporary password is shown to the admin, who passes it on. The guest
 Endpoints: `POST auth/register/`, `POST auth/login/`, `GET auth/me/`, `POST auth/password/`, `GET me/bookings/`
 (customer session: `Authorization: Bearer <session>`; staff keep `Token`), admin: `GET admin-api/customers/?q=`,
 `POST admin-api/customers/<id>/reset-password/`. Google/SMS settings are gone; no new env vars are needed.
+
+## WhatsApp payment alert (optional)
+
+When a guest taps "I have paid", the backend sends an approved WhatsApp template to the admin number(s) through the Meta WhatsApp Cloud API. It stays off until these Railway variables are set:
+
+| Variable | Example | Notes |
+|---|---|---|
+| `WHATSAPP_TOKEN` | (secret) | Permanent system-user token |
+| `WHATSAPP_PHONE_NUMBER_ID` | `1239349842587448` | From WhatsApp > API Setup |
+| `WHATSAPP_ALERT_NUMBERS` | `919008655227` | Comma separated, country code included |
+| `WHATSAPP_ALERT_TEMPLATE` | `grk_payment_alert` | Default shown |
+| `WHATSAPP_TEMPLATE_LANG` | `en` | Must match the template's language code exactly |
+
+Template body placeholders, in order: `{{1}}` guest name, `{{2}}` amount (₹), `{{3}}` booking reference, `{{4}}` guest mobile, `{{5}}` UTR (or "not given"). A failed send is only logged and never blocks a booking.
