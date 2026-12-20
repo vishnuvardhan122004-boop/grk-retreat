@@ -39,7 +39,7 @@ export default function Booking() {
     if (!ticket) return null
     const sub = Number(ticket.price) * qty
     const tax = (sub * Number(event.tax_percent)) / 100
-    const fee = (sub * Number(event.convenience_fee_percent)) / 100 + Number(event.platform_fee_per_ticket || 0) * qty
+    const fee = (sub * Number(event.convenience_fee_percent)) / 100 + Number(event.platform_fee || 0)
     return { sub, tax, fee, total: sub + tax + fee }
   }, [ticket, qty, event])
 

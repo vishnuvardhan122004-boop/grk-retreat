@@ -719,9 +719,9 @@ class ClearBookingsTests(Base):
 
 
 class PlatformFeeTests(Base):
-    def test_platform_fee_is_per_ticket_and_in_total(self):
+    def test_platform_fee_is_flat_per_booking_and_in_total(self):
         r = self.book(2)
         b = Booking.objects.get()
-        self.assertEqual(b.fee, Decimal("80.00"))
-        self.assertEqual(b.total, b.subtotal + b.tax + Decimal("80.00"))
+        self.assertEqual(b.fee, Decimal("40.00"))
+        self.assertEqual(b.total, b.subtotal + b.tax + Decimal("40.00"))
         self.assertIn(f"am={b.total}", r.json()["upi"]["link"])

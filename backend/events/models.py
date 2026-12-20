@@ -68,9 +68,9 @@ class Event(models.Model):
         max_digits=5, decimal_places=2, default=Decimal("0"),
         validators=[MinValueValidator(0), MaxValueValidator(100)],
     )
-    platform_fee_per_ticket = models.DecimalField(
+    platform_fee = models.DecimalField(
         max_digits=7, decimal_places=2, default=Decimal("40"), validators=[MinValueValidator(0)],
-        help_text="Flat platform fee in rupees added per ticket on online bookings (not at the counter).",
+        help_text="Flat platform fee in rupees added once per online booking, whatever the number of tickets (not at the counter).",
     )
     is_published = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
