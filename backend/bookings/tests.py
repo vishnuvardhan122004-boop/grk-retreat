@@ -894,3 +894,16 @@ class DashboardAlertsTests(TestCase):
         first = self.alerts()[0]
         self.assertEqual(first["level"], "red")
         self.assertIn("UPI payment", first["text"])
+
+
+class DashboardCountsTests(TestCase):
+    def test_dashboard_has_registered_and_booked_counts(self):
+        from django.contrib.auth import get_user_model
+        from rest_framework.test import APIClient
+        from accounts.models import Customer
+        u = get_user_model().objects.create_superuser("adm", "a@a.com", "pw-12345-xx")
+        c = APIClient(); c.force_authenticate(u)
+        r = c.get("/api/v1/admin-api/dashboard/")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["registered_guests"], Customer.objects.count())
+        self.assertIn("tickets_booked", r.json())

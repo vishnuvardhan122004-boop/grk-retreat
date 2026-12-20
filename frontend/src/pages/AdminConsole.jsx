@@ -116,6 +116,13 @@ function Overview() {
             <Stat l="Guests checked in" v={`${d.checkins.checked_in} / ${d.checkins.issued}`} />
             <Stat l="Payments ok / failed" v={`${d.payments.successful} / ${d.payments.failed}`} />
           </div>
+          <h2 className="mb-3 mt-8 text-xl text-white">Guests at a glance</h2>
+          <BarChart bars={[
+            { l: 'Registered guests', v: d.registered_guests },
+            { l: 'Tickets booked (paid)', v: d.tickets_booked },
+            { l: 'Tickets issued', v: d.checkins.issued },
+            { l: 'Tickets scanned at gate', v: d.checkins.checked_in },
+          ]} />
           <h2 className="mb-3 mt-8 text-xl text-white">Inventory</h2>
           <Table head={['Ticket', 'Online left / total', 'Counter left / total']} rows={d.inventory.map((i) => [i.ticket_type, `${i.available} / ${i.total}`, `${i.offline_available} / ${i.offline_total}`])} />
           <h2 className="mb-3 mt-8 text-xl text-white">Sales by payment type</h2>
@@ -125,6 +132,20 @@ function Overview() {
         </>
       )}
     </>
+  )
+}
+
+function BarChart({ bars }) {
+  const max = Math.max(1, ...bars.map((b) => b.v))
+  return (
+    <div className="space-y-3 border border-white/10 bg-coal p-5">
+      {bars.map((b) => (
+        <div key={b.l}>
+          <div className="mb-1 flex justify-between text-sm text-neutral-300"><span>{b.l}</span><span className="text-white">{b.v}</span></div>
+          <div className="h-5 bg-white/5"><div className="h-5 bg-gold" style={{ width: `${(b.v / max) * 100}%`, minWidth: b.v ? 4 : 0 }} /></div>
+        </div>
+      ))}
+    </div>
   )
 }
 
