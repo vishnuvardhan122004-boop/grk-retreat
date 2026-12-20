@@ -532,7 +532,7 @@ class AdminBookingsView(APIView):
                 "reference": b.reference, "status": b.status, "channel": b.channel, "payment_method": b.payment_method,
                 "name": b.customer_name, "phone": b.customer_phone,
                 "email": b.customer_email, "ticket_type": b.ticket_type.name, "quantity": b.quantity,
-                "total": str(b.total), "created_at": b.created_at, "paid_at": b.paid_at, "utr": b.upi_utr,
+                "total": str(b.total), "created_at": b.created_at, "paid_at": b.paid_at, "utr": b.upi_utr, "claimed_paid": b.upi_submitted_at is not None,
                 "serials": services.serial_range(guests), "guests": len(guests), "admitted": sum(1 for t in guests if t.status == Ticket.Status.CHECKED_IN),
             })
         return Response({"count": total, "page": page, "page_size": size, "results": rows})

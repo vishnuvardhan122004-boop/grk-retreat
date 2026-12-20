@@ -448,19 +448,19 @@ def counter_sale(*, seller, ticket_type_id, quantity, name, phone, method, ip=No
 
 def submit_utr(booking: Booking, utr: str, ip=None) -> Booking:
     """Guest says they paid by UPI and gives the 12-digit transaction id. Seats stay held until an admin confirms."""
-    utr = "".join(utr.split())
-    if not (utr.isdigit() and len(utr) == 12):
-        raise BookingError("Enter the 12-digit UPI transaction ID (UTR) from your payment app.", "invalid_utr")
+    utr = "".join((utr or "").split())
+    if utr and not (utr.isdigit() and len(utr) == 12):  # the UTR is optional, but if given it must be valid
+        raise BookingError("The UPI transaction ID (UTR) must be 12 digits, or leave it empty.", "invalid_utr")
     with transaction.atomic():
         b = Booking.objects.select_for_update().get(pk=booking.pk)
         if b.status == Booking.Status.PAID:
             raise BookingError("This booking is already confirmed.", "already_paid")
         if b.status != Booking.Status.PENDING:
             raise BookingError("This booking has expired. Please book again.", "expired")
-        if Booking.objects.filter(upi_utr=utr).exclude(pk=b.pk).exists():
+        if utr and Booking.objects.filter(upi_utr=utr).exclude(pk=b.pk).exists():
             raise BookingError("This transaction ID was already used for another booking.", "utr_used")
         now = timezone.now()
-        b.upi_utr, b.upi_submitted_at = utr, now
+        b.upi_utr, b.upi_submitted_at = (utr or None), now
         b.expires_at = now + timedelta(hours=settings.UPI_HOLD_HOURS)
         b.save(update_fields=["upi_utr", "upi_submitted_at", "expires_at"])
         AuditLog.log("payment.utr_submitted", target=b.reference, ip=ip, utr=utr, total=str(b.total))
