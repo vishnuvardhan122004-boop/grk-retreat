@@ -66,7 +66,7 @@ class EventAdmin(admin.ModelAdmin):
         ("Contact & social", {"fields": ("organizer_name", "contact_phone", "contact_email", "max_tickets_per_person",
                                          "instagram_url", "facebook_url")}),
         ("UPI payments", {"fields": ("upi_id", "upi_payee_name")}),
-        ("Pricing rules", {"fields": ("tax_percent", "convenience_fee_percent")}),
+        ("Pricing rules", {"fields": ("tax_percent", "convenience_fee_percent", "platform_fee_per_ticket")}),
         ("Legal text", {"fields": ("terms_text", "privacy_text")}),
     )
 

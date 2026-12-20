@@ -28,7 +28,8 @@ def compute_price(ticket_type: TicketType, quantity: int) -> dict:
     event = ticket_type.event
     subtotal = (ticket_type.price * quantity).quantize(TWO, ROUND_HALF_UP)
     tax = (subtotal * event.tax_percent / 100).quantize(TWO, ROUND_HALF_UP)
-    fee = (subtotal * event.convenience_fee_percent / 100).quantize(TWO, ROUND_HALF_UP)
+    fee = (subtotal * event.convenience_fee_percent / 100 + event.platform_fee_per_ticket * quantity).quantize(
+        TWO, ROUND_HALF_UP)
     return {"subtotal": subtotal, "tax": tax, "fee": fee, "total": subtotal + tax + fee}
 
 

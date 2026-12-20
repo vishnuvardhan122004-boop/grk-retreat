@@ -716,3 +716,12 @@ class ClearBookingsTests(Base):
         self.assertEqual((Booking.objects.count(), Ticket.objects.count()), (0, 0))
         self.assertTrue(Customer.objects.exists())
         self.assertEqual(self.tt.available(), 5)
+
+
+class PlatformFeeTests(Base):
+    def test_platform_fee_is_per_ticket_and_in_total(self):
+        r = self.book(2)
+        b = Booking.objects.get()
+        self.assertEqual(b.fee, Decimal("80.00"))
+        self.assertEqual(b.total, b.subtotal + b.tax + Decimal("80.00"))
+        self.assertIn(f"am={b.total}", r.json()["upi"]["link"])

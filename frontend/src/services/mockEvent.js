@@ -11,7 +11,7 @@ export const mockEvent = {
   map_embed_url: '', parking_info: '', directions: '', contact_phone: '', contact_email: '',
   instagram_url: '', facebook_url: '', organizer_name: '', min_age: null,
   terms_text: 'PLACEHOLDER - terms to be supplied by the organiser.',
-  tax_percent: '0', convenience_fee_percent: '0',
+  tax_percent: '0', convenience_fee_percent: '0', platform_fee_per_ticket: '40',
   images: [], experiences: [],
   programme: ['Welcome drinks and snacks', 'DJ night', 'Entertainment programs', 'Dinner', 'Fire camp', 'Cake cutting', 'Cracker show']
     .map((t, i) => ({ id: i, title: t, description: '', start_time: null, end_time: null, image: null })),
