@@ -63,7 +63,7 @@ export default function Staff() {
   const info = result?.info
   return (
     <main className="mx-auto max-w-md px-4 pb-16 pt-4">
-      <div className="mb-3 flex items-center justify-between text-sm text-neutral-400">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-neutral-400">
         <span>Gate check-in · {session.username}</span>
         <button onClick={logout} className="flex items-center gap-1 hover:text-white"><LogOut size={16} />Sign out</button>
       </div>
@@ -75,16 +75,16 @@ export default function Staff() {
       {info && (
         <section className="mt-4 border border-gold/50 bg-coal p-5" aria-live="polite">
           <p className="text-xs uppercase tracking-widest text-neutral-500">{info.ticket_type} · {info.reference}</p>
-          <p className="mt-1 font-display text-3xl text-gold">{info.serials}</p>
-          <p className="text-xl text-white">{info.holder}</p>
+          <p className="mt-1 break-words font-display text-3xl text-gold">{info.serials}</p>
+          <p className="break-words text-xl text-white">{info.holder}</p>
           <p className="mt-2 text-neutral-300">{info.guests} guest{info.guests > 1 ? 's' : ''} · already in: {info.admitted} · left: <strong className="text-gold">{info.remaining}</strong></p>
           {info.remaining > 0 ? (
             <>
-              <div className="mt-4 flex items-center justify-between">
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
                 <span className="text-neutral-400">Admit now</span>
                 <div className="flex items-center gap-4">
                   <button className="flex h-12 w-12 items-center justify-center border border-white/30 disabled:opacity-30" disabled={count <= 1} onClick={() => setCount(count - 1)} aria-label="Fewer"><Minus size={18} /></button>
-                  <span className="w-8 text-center text-2xl tabular-nums text-white">{count}</span>
+                  <span className="w-10 text-center text-2xl tabular-nums text-white">{count}</span>
                   <button className="flex h-12 w-12 items-center justify-center border border-white/30 disabled:opacity-30" disabled={count >= info.remaining} onClick={() => setCount(count + 1)} aria-label="More"><Plus size={18} /></button>
                 </div>
               </div>
@@ -114,7 +114,7 @@ export default function Staff() {
 
       <form className="mt-6 flex gap-2" onSubmit={(e) => { e.preventDefault(); if (manual) { handle(manual); setManual('') } }}>
         <input className="input" placeholder="Paste QR code text (backup)" value={manual} onChange={(e) => setManual(e.target.value)} />
-        <button className="btn btn-line !px-4">Look up</button>
+        <button className="btn btn-line shrink-0 !px-4">Look up</button>
       </form>
     </main>
   )

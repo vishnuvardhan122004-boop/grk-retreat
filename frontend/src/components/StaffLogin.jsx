@@ -11,7 +11,7 @@ export default function StaffLogin({ title, onDone }) {
     try { onDone(await staffApi.login(f.username, f.password)) } catch (x) { setErr(x.message) } finally { setBusy(false) }
   }
   return (
-    <form onSubmit={submit} className="mx-auto mt-24 max-w-sm space-y-4 px-5">
+    <form onSubmit={submit} className="mx-auto mt-16 max-w-sm space-y-4 px-5 sm:mt-24">
       <h1 className="text-3xl text-white">{title}</h1>
       <input className="input" placeholder="Username" autoComplete="username" value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} />
       <input className="input" type="password" placeholder="Password" autoComplete="current-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />

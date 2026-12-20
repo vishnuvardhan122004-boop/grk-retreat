@@ -41,11 +41,11 @@ function Panel({ title, children, defaultOpen = false, count }) {
   const [open, setOpen] = useState(defaultOpen)
   return (
     <section className="mb-4 border border-white/10">
-      <button className="flex min-h-[56px] w-full items-center justify-between bg-coal px-5 text-left text-lg text-white" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button className="flex min-h-[56px] w-full items-center justify-between gap-3 bg-coal px-4 sm:px-5 text-left text-lg text-white" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span>{title}{count !== undefined && <span className="ml-2 text-sm text-neutral-500">({count})</span>}</span>
         <ChevronDown className={`text-gold transition ${open ? 'rotate-180' : ''}`} />
       </button>
-      {open && <div className="p-5">{children}</div>}
+      {open && <div className="p-4 sm:p-5">{children}</div>}
     </section>
   )
 }
@@ -138,14 +138,14 @@ function ListEditor({ res, fields, blank, toast, label, onCount, showImage, thum
           {r.sold !== undefined && <p className="mb-3 text-sm text-gold">Sold or held: {r.sold} · Still available: {r.available}</p>}
           <div className="grid gap-3 sm:grid-cols-2">
             {showImage && (
-              <div className="sm:col-span-2 flex items-center gap-4">
+              <div className="sm:col-span-2 flex flex-wrap items-center gap-4">
                 {r[thumbKey] && <img src={r[thumbKey]} alt="" className="h-16 w-24 object-cover" />}
                 <label className="text-sm text-neutral-400">Image <input type="file" accept="image/jpeg,image/png,image/webp" className="block text-xs" onChange={(e) => patch(i, '_file', e.target.files[0])} /></label>
               </div>
             )}
             {fields.map((f) => <Field key={f.key} f={f} value={r[f.key]} onChange={(v) => patch(i, f.key, v)} />)}
           </div>
-          <div className="mt-4 flex gap-3">
+          <div className="mt-4 flex flex-wrap gap-3">
             <button className="btn btn-gold !min-h-[40px] !px-5" onClick={() => save(i)}><Save size={14} />{r.id ? 'Save' : 'Add'}</button>
             <button className="btn btn-line !min-h-[40px] !px-5" onClick={() => del(i)}><Trash2 size={14} />Delete</button>
             {r._dirty && <span className="self-center text-xs text-amber-300">Unsaved changes</span>}
