@@ -20,6 +20,7 @@ from events.models import Event, TicketType
 from . import gateway, services
 from .auth import token_expired, is_counter, IsSeller
 from accounts.auth import CustomerAuthentication
+from accounts.models import Customer
 from .models import AuditLog, Booking, Payment, Ticket, WebhookEvent
 from .serializers import BookingSerializer, CreateBookingSerializer, SubmitUTRSerializer, VerifyPaymentSerializer
 
@@ -475,6 +476,8 @@ class DashboardView(APIView):
             "payments": pay,
             "inventory": inventory,
             "checkins": tickets,
+            "registered_guests": Customer.objects.count(),
+            "tickets_booked": paid.aggregate(n=Sum("quantity"))["n"] or 0,
             "by_channel": list(paid.values("channel", "payment_method").annotate(
                 tickets=Sum("quantity"), revenue=Sum("total"))),
             "alerts": build_alerts(),
