@@ -255,6 +255,23 @@ class QRAndAuthTests(Base):
         self.assertEqual((d["checkins"]["issued"], d["checkins"]["checked_in"]), (3, 1))
         self.assertIn("GRK-", self.as_boss().get("/api/v1/admin-api/bookings.csv").content.decode())
 
+    def test_dashboard_ignores_lapsed_and_cancelled(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        lapsed = Booking.objects.get(reference=self.book().json()["reference"])
+        live = Booking.objects.get(reference=self.book().json()["reference"])
+        Booking.objects.filter(pk=lapsed.pk).update(expires_at=timezone.now() - timedelta(minutes=1))
+        c = self.as_boss()
+        d = c.get("/api/v1/admin-api/dashboard/").json()
+        self.assertEqual(d["total_bookings"], 2)  # the paid one + the live hold, not the lapsed hold
+        self.assertEqual((d["bookings_by_status"]["pending"], d["bookings_by_status"]["expired"]), (1, 1))
+        lapsed.refresh_from_db()
+        self.assertEqual(lapsed.status, "expired")
+        self.assertEqual(c.post(f"/api/v1/admin-api/bookings/{self.booking.reference}/cancel/").status_code, 200)
+        d = c.get("/api/v1/admin-api/dashboard/").json()
+        self.assertEqual((d["paid_bookings"], d["checkins"]["issued"], d["total_bookings"]), (0, 0, 1))
+        self.assertEqual(live.reference, c.get("/api/v1/admin-api/bookings/?status=pending").json()["results"][0]["reference"])
+
     def test_booking_list_search_and_activity_feed(self):
         self.as_staff().post("/api/v1/checkin/", {"code": self.code, "admit": 2}, format="json")
         c = self.as_boss()
@@ -682,8 +699,14 @@ class DashboardAlertsTests(TestCase):
         from decimal import Decimal
         Booking.objects.create(event=self.event, ticket_type=self.tt, quantity=1, customer_name="A", customer_phone="9876543210",
                                customer_email="a@x.com", unit_price=Decimal("699"), subtotal=Decimal("699"), tax=0, fee=0, total=Decimal("699"),
-                               status=Booking.Status.PENDING, expires_at=timezone.now() + timedelta(hours=40), upi_utr="123456789012")
+                               status=Booking.Status.PENDING, expires_at=timezone.now() + timedelta(hours=40), upi_utr="123456789012",
+                               upi_submitted_at=timezone.now())
+        # UTR is optional: a guest who pressed "I have paid" without one must be counted too
+        Booking.objects.create(event=self.event, ticket_type=self.tt, quantity=1, customer_name="B", customer_phone="9876543211",
+                               customer_email="b@x.com", unit_price=Decimal("699"), subtotal=Decimal("699"), tax=0, fee=0, total=Decimal("699"),
+                               status=Booking.Status.PENDING, expires_at=timezone.now() + timedelta(hours=40), upi_submitted_at=timezone.now())
         first = self.alerts()[0]
+        self.assertIn("2 UPI payments", first["text"])
         self.assertEqual(first["level"], "red")
         self.assertIn("UPI payment", first["text"])
 

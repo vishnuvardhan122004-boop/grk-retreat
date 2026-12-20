@@ -252,7 +252,8 @@ def build_alerts():
         out.append({"level": level, "text": text, "tab": tab, "filter": filter})
 
     # UPI payments waiting for the organiser to check the bank and confirm
-    waiting = Booking.objects.filter(status=Booking.Status.PENDING, upi_utr__isnull=False)
+    # (UTR is optional, so "the guest said they paid" is upi_submitted_at, not upi_utr)
+    waiting = Booking.objects.filter(status=Booking.Status.PENDING, upi_submitted_at__isnull=False)
     n = waiting.count()
     if n:
         oldest = waiting.order_by("upi_submitted_at").first().upi_submitted_at
@@ -263,9 +264,9 @@ def build_alerts():
     if lapsing:
         add("red", f"{lapsing} UPI booking{'s' if lapsing != 1 else ''} will expire within 6 hours. Confirm or the seats are released.", "Bookings", "pending")
     # A guest who paid by UPI after the hold expired still has a UTR on an expired booking
-    late = Booking.objects.filter(status=Booking.Status.EXPIRED, upi_utr__isnull=False).count()
+    late = Booking.objects.filter(status=Booking.Status.EXPIRED, upi_submitted_at__isnull=False).count()
     if late:
-        add("amber", f"{late} expired booking{'s' if late != 1 else ''} have a UPI transaction ID. If the money arrived, confirm them.", "Bookings", "expired")
+        add("amber", f"{late} expired booking{'s' if late != 1 else ''} say the guest paid by UPI. If the money arrived, confirm them.", "Bookings", "expired")
 
     # Stock
     for t in TicketType.objects.filter(is_active=True):
@@ -317,18 +318,24 @@ class DashboardView(APIView):
     permission_classes = [IsSuperUser]
 
     def get(self, request):
+        services.expire_stale_bookings()  # lapsed holds would otherwise still count as "pending"
         paid = Booking.objects.filter(status=Booking.Status.PAID)
+        by_status = {s: 0 for s in Booking.Status.values}
+        by_status.update({r["status"]: r["n"] for r in Booking.objects.order_by().values("status").annotate(n=Count("id"))})
         by_cat = paid.values("ticket_type__name").annotate(tickets=Sum("quantity"), revenue=Sum("total"))
         inventory = [
             {"ticket_type": t.name, "total": t.total_inventory, "available": t.available(),
              "offline_total": t.offline_inventory, "offline_available": t.offline_available()}
             for t in TicketType.objects.all()
         ]
-        tickets = Ticket.objects.aggregate(
+        # Only tickets that still admit someone (cancelled bookings leave VOID tickets behind)
+        tickets = Ticket.objects.filter(booking__status=Booking.Status.PAID).exclude(status=Ticket.Status.VOID).aggregate(
             issued=Count("id"), checked_in=Count("id", filter=Q(status=Ticket.Status.CHECKED_IN))
         )
         return Response({
-            "total_bookings": Booking.objects.count(),
+            # Real bookings: paid, plus unpaid ones still holding seats. Expired/failed/cancelled are listed apart.
+            "total_bookings": by_status["paid"] + by_status["pending"],
+            "bookings_by_status": by_status,
             "paid_bookings": paid.count(),
             "revenue": paid.aggregate(s=Sum("total"))["s"] or 0,
             "sales_by_category": list(by_cat),
@@ -389,6 +396,7 @@ class AdminBookingsView(APIView):
     permission_classes = [IsSuperUser]
 
     def get(self, request):
+        services.expire_stale_bookings()
         qs = Booking.objects.select_related("ticket_type").prefetch_related("tickets")
         status_ = request.query_params.get("status")
         if status_:
