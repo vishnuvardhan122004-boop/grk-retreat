@@ -48,7 +48,7 @@ export default function Counter() {
     return (
       <main className="mx-auto max-w-md px-4 pb-16 pt-6 text-center">
         <CheckCircle2 className="mx-auto text-green-400" size={44} />
-        <h1 className="mt-2 text-2xl text-white">Ticket issued · paid by {sold.payment_method.toUpperCase()}</h1>
+        <h1 className="mt-2 text-xl text-white sm:text-2xl">Ticket issued · paid by {sold.payment_method.toUpperCase()}</h1>
         <p className="mt-1 font-display text-3xl text-gold">{sold.serials}</p>
         <p className="text-neutral-300">{sold.customer_name} · {sold.quantity} guest{sold.quantity > 1 ? 's' : ''} · {inr(sold.total)}</p>
         <img src={sold.qr_url} alt="Ticket QR code" className="mx-auto mt-4 w-64 max-w-full bg-white p-2" />
@@ -63,7 +63,7 @@ export default function Counter() {
   const methods = [['cash', 'Cash', Banknote], ['upi', 'UPI', Smartphone]]
   return (
     <main className="mx-auto max-w-md px-4 pb-16 pt-4">
-      <div className="mb-3 flex items-center justify-between text-sm text-neutral-400">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-neutral-400">
         <span>Counter sales · {session.username}</span>
         <button onClick={logout} className="flex items-center gap-1 hover:text-white"><LogOut size={16} />Sign out</button>
       </div>
@@ -80,7 +80,7 @@ export default function Counter() {
             <span className="text-neutral-300">Guests</span>
             <div className="flex items-center gap-4">
               <button type="button" className="flex h-12 w-12 items-center justify-center border border-white/30 disabled:opacity-30" disabled={f.quantity <= 1} onClick={() => setF({ ...f, quantity: f.quantity - 1 })} aria-label="Fewer"><Minus size={18} /></button>
-              <span className="w-8 text-center text-2xl tabular-nums text-white">{f.quantity}</span>
+              <span className="w-10 text-center text-2xl tabular-nums text-white">{f.quantity}</span>
               <button type="button" className="flex h-12 w-12 items-center justify-center border border-white/30 disabled:opacity-30" disabled={f.quantity >= tt.available} onClick={() => setF({ ...f, quantity: f.quantity + 1 })} aria-label="More"><Plus size={18} /></button>
             </div>
           </div>
@@ -108,7 +108,7 @@ export default function Counter() {
           </p>
           <ul className="mt-3 divide-y divide-white/10 text-sm">
             {sales.slice(0, 15).map((s) => (
-              <li key={s.reference} className="flex justify-between py-2"><span><span className="font-mono text-gold">{s.serials}</span> {s.name}</span><span className="text-neutral-400">{s.payment_method.toUpperCase()} · {inr(s.total)}</span></li>
+              <li key={s.reference} className="flex flex-wrap justify-between gap-x-3 py-2"><span className="min-w-0 break-words"><span className="font-mono text-gold">{s.serials}</span> {s.name}</span><span className="text-neutral-400">{s.payment_method.toUpperCase()} · {inr(s.total)}</span></li>
             ))}
           </ul>
         </section>

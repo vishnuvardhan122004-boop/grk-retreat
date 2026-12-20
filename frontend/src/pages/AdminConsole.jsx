@@ -23,16 +23,16 @@ export default function AdminConsole() {
     </main>
   )
   return (
-    <main className="mx-auto max-w-6xl px-4 pb-20 pt-6">
+    <main className="mx-auto max-w-6xl px-3 pb-20 pt-4 sm:px-4 sm:pt-6">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl text-white">GRK Retreat · Admin</h1>
+        <h1 className="text-xl text-white sm:text-2xl">GRK Retreat · Admin</h1>
         <div className="flex items-center gap-4 text-sm text-neutral-400">
           <button onClick={logout} className="flex items-center gap-1 hover:text-white"><LogOut size={16} />Sign out</button>
         </div>
       </div>
       <AlertBar go={go} onAuthFail={logout} />
-      <div className="mb-6 flex gap-1 border-b border-white/10" role="tablist">
-        {TABS.map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`min-h-[44px] px-5 text-sm ${tab === t ? 'border-b-2 border-gold text-gold' : 'text-neutral-400'}`}>{t}</button>)}
+      <div className="-mx-3 mb-6 flex gap-1 overflow-x-auto border-b border-white/10 px-3 sm:mx-0 sm:px-0" role="tablist">
+        {TABS.map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`min-h-[44px] shrink-0 whitespace-nowrap px-4 text-sm sm:px-5 ${tab === t ? 'border-b-2 border-gold text-gold' : 'text-neutral-400'}`}>{t}</button>)}
       </div>
       {tab === 'Overview' && <Overview onAuthFail={logout} />}
       {tab === 'Bookings' && <Bookings key={filter} initialStatus={filter} />}
@@ -94,7 +94,7 @@ function useLoad(fn, deps) {
 }
 
 const Stat = ({ l, v, sub }) => (
-  <div className="border border-white/10 bg-coal p-5"><p className="text-xs uppercase tracking-widest text-neutral-500">{l}</p><p className="mt-2 font-display text-3xl text-white">{v}</p>{sub && <p className="mt-1 text-xs text-neutral-500">{sub}</p>}</div>
+  <div className="min-w-0 border border-white/10 bg-coal p-4 sm:p-5"><p className="text-xs uppercase tracking-widest text-neutral-500">{l}</p><p className="mt-2 break-words font-display text-2xl text-white sm:text-3xl">{v}</p>{sub && <p className="mt-1 text-xs text-neutral-500">{sub}</p>}</div>
 )
 const State = ({ s }) => s.loading && !s.data ? <p className="text-neutral-400">Loading…</p> : s.err ? <p className="text-red-300">{s.err} <button className="underline" onClick={s.reload}>Retry</button></p> : null
 
@@ -103,10 +103,10 @@ function Overview() {
   const d = s.data
   return (
     <>
-      <div className="mb-4 flex gap-3">
-        <button className="btn btn-line !min-h-[40px]" onClick={s.reload}><RefreshCw size={14} />Refresh</button>
-        <button className="btn btn-line !min-h-[40px]" onClick={() => staffApi.csv()}><Download size={14} />Export CSV</button>
-        <button className="btn btn-line !min-h-[40px] !border-red-400/60 !text-red-300" onClick={async () => {
+      <div className="mb-4 flex flex-wrap gap-2 sm:gap-3">
+        <button className="btn btn-line !min-h-[40px] !px-4 sm:!px-7" onClick={s.reload}><RefreshCw size={14} />Refresh</button>
+        <button className="btn btn-line !min-h-[40px] !px-4 sm:!px-7" onClick={() => staffApi.csv()}><Download size={14} />Export CSV</button>
+        <button className="btn btn-line !min-h-[40px] !px-4 sm:!px-7 !border-red-400/60 !text-red-300" onClick={async () => {
           if (!window.confirm('Delete EVERY booking and ticket so the event starts from zero? A backup CSV will download first. This cannot be undone.')) return
           if (window.prompt('Type DELETE ALL BOOKINGS to confirm') !== 'DELETE ALL BOOKINGS') return
           try { const n = await staffApi.clearBookings(); window.alert(`Deleted ${n} bookings. Your backup CSV was downloaded.`); s.reload() } catch (e) { window.alert(e.message) }
@@ -143,10 +143,10 @@ function Overview() {
 function BarChart({ bars }) {
   const max = Math.max(1, ...bars.map((b) => b.v))
   return (
-    <div className="space-y-3 border border-white/10 bg-coal p-5">
+    <div className="space-y-3 border border-white/10 bg-coal p-4 sm:p-5">
       {bars.map((b) => (
         <div key={b.l}>
-          <div className="mb-1 flex justify-between text-sm text-neutral-300"><span>{b.l}</span><span className="text-white">{b.v}</span></div>
+          <div className="mb-1 flex justify-between gap-3 text-sm text-neutral-300"><span>{b.l}</span><span className="text-white">{b.v}</span></div>
           <div className="h-5 bg-white/5"><div className="h-5 bg-gold" style={{ width: `${(b.v / max) * 100}%`, minWidth: b.v ? 4 : 0 }} /></div>
         </div>
       ))}
@@ -154,17 +154,35 @@ function BarChart({ bars }) {
   )
 }
 
+// Wide screens get a table. Phones get one card per row, each value labelled with its column name.
 function Table({ head, rows, empty = 'Nothing yet.' }) {
   return (
-    <div className="overflow-x-auto border border-white/10">
-      <table className="w-full min-w-[480px] text-left text-sm">
-        <thead className="bg-coal text-xs uppercase tracking-wider text-neutral-500"><tr>{head.map((h, hi) => <th key={hi} className="px-4 py-3 font-medium">{h}</th>)}</tr></thead>
-        <tbody className="divide-y divide-white/5">
-          {rows.length === 0 ? <tr><td className="px-4 py-6 text-neutral-500" colSpan={head.length}>{empty}</td></tr>
-            : rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className="px-4 py-3 text-neutral-300">{c}</td>)}</tr>)}
-        </tbody>
-      </table>
-    </div>
+    <>
+      <div className="hidden overflow-x-auto border border-white/10 md:block">
+        <table className="w-full min-w-[480px] text-left text-sm">
+          <thead className="bg-coal text-xs uppercase tracking-wider text-neutral-500"><tr>{head.map((h, hi) => <th key={hi} className="px-4 py-3 font-medium">{h}</th>)}</tr></thead>
+          <tbody className="divide-y divide-white/5">
+            {rows.length === 0 ? <tr><td className="px-4 py-6 text-neutral-500" colSpan={head.length}>{empty}</td></tr>
+              : rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className="px-4 py-3 text-neutral-300">{c}</td>)}</tr>)}
+          </tbody>
+        </table>
+      </div>
+      <div className="space-y-3 md:hidden">
+        {rows.length === 0 ? <p className="border border-white/10 px-4 py-6 text-sm text-neutral-500">{empty}</p>
+          : rows.map((r, i) => (
+            <dl key={i} className="divide-y divide-white/5 border border-white/10 bg-coal/40 text-sm">
+              {r.map((c, j) => (c === '' || c === null || c === undefined) ? null : typeof head[j] === 'string' ? (
+                <div key={j} className="flex items-start justify-between gap-4 px-4 py-2.5">
+                  <dt className="shrink-0 text-xs uppercase tracking-wider text-neutral-500">{head[j]}</dt>
+                  <dd className="min-w-0 break-words text-right text-neutral-300">{c}</dd>
+                </div>
+              ) : (
+                <div key={j} className="flex items-center gap-3 px-4 py-2.5 text-xs text-neutral-500"><span className="[&>input]:h-5 [&>input]:w-5">{c}</span>Select</div>
+              ))}
+            </dl>
+          ))}
+      </div>
+    </>
   )
 }
 
@@ -195,7 +213,7 @@ function Bookings({ initialStatus = '' }) {
   return (
     <>
       {sel.length > 0 && (
-        <div className="mb-3 flex items-center justify-between border border-red-400/40 bg-red-950/30 p-3 text-sm">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border border-red-400/40 bg-red-950/30 p-3 text-sm">
           <span>{sel.length} selected</span>
           <span className="flex gap-3">
             <button className="underline" onClick={() => setSel([])}>Clear</button>
@@ -242,7 +260,7 @@ function Actions({ b, onDone }) {
     setBusy(false)
   }
   return (
-    <span className="flex gap-2 whitespace-nowrap">
+    <span className="flex justify-end gap-4 whitespace-nowrap">
       {b.status !== 'paid' && b.status !== 'cancelled' && <button disabled={busy} className="text-emerald-400 underline" onClick={() => run('confirm')}>Confirm</button>}
       {b.status !== 'cancelled' && <button disabled={busy} className="text-red-400 underline" onClick={() => run('cancel')}>Cancel</button>}
     </span>
@@ -254,8 +272,8 @@ function Activity() {
   const s = useLoad(() => staffApi.activity(f), [f])
   return (
     <>
-      <div className="mb-4 flex gap-3">
-        <select className="input sm:w-56" value={f} onChange={(e) => setF(e.target.value)} aria-label="Activity filter">
+      <div className="mb-4 flex flex-wrap gap-3">
+        <select className="input flex-1 sm:w-56 sm:flex-none" value={f} onChange={(e) => setF(e.target.value)} aria-label="Activity filter">
           <option value="">Everything</option>
           {[['booking', 'Bookings'], ['payment', 'Payments'], ['webhook', 'Webhooks'], ['checkin', 'Check-ins'], ['auth', 'Logins'], ['export', 'Exports']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
@@ -318,10 +336,10 @@ function Team({ me }) {
       {msg && <p role="status" className={`mb-4 text-sm ${msg.ok ? 'text-green-300' : 'text-red-300'}`}>{msg.t}</p>}
       <State s={s} />
       {d && <Table head={['Username', 'Role', 'Status', 'Actions']} rows={d.users.map((u) => [u.username + (u.username === me ? ' (you)' : ''), roleLabel[u.role], u.is_active ? <span className="text-green-300">active</span> : <span className="text-neutral-500">disabled</span>,
-        <span className="flex gap-3 whitespace-nowrap"><button className="text-gold underline" onClick={() => reset(u)}>Change password</button>
+        <span className="flex flex-wrap justify-end gap-3"><button className="text-gold underline" onClick={() => reset(u)}>Change password</button>
           {u.username !== me && <button className="text-red-400 underline" onClick={() => run(() => staffApi.updateUser(u.id, { is_active: !u.is_active }), u.is_active ? `${u.username} disabled.` : `${u.username} enabled.`)}>{u.is_active ? 'Disable' : 'Enable'}</button>}</span>])} />}
       <h2 className="mb-3 mt-8 text-xl text-white">Add a person</h2>
-      <form className="grid gap-3 sm:grid-cols-4" onSubmit={(e) => { e.preventDefault(); run(async () => { await staffApi.addUser(f); setF({ ...f, username: '', password: '' }) }, 'Account created.') }}>
+      <form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" onSubmit={(e) => { e.preventDefault(); run(async () => { await staffApi.addUser(f); setF({ ...f, username: '', password: '' }) }, 'Account created.') }}>
         <input className="input" placeholder="Username" value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} />
         <input className="input" type="password" placeholder="Password (min 10)" autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
         <select className="input" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })} aria-label="Role">
