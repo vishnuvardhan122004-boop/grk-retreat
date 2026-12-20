@@ -114,7 +114,7 @@ function Overview() {
             <Stat l="Revenue" v={inr(d.revenue)} sub={`${d.paid_bookings} paid bookings`} />
             <Stat l="Total bookings" v={d.total_bookings} />
             <Stat l="Guests checked in" v={`${d.checkins.checked_in} / ${d.checkins.issued}`} />
-            <Stat l="Payments ok / failed" v={`${d.payments.successful} / ${d.payments.failed}`} />
+            <Stat l="Pending UPI confirms" v={d.pending_confirmations ?? 0} />
           </div>
           <h2 className="mb-3 mt-8 text-xl text-white">Guests at a glance</h2>
           <BarChart bars={[
@@ -126,7 +126,7 @@ function Overview() {
           <h2 className="mb-3 mt-8 text-xl text-white">Inventory</h2>
           <Table head={['Ticket', 'Online left / total', 'Counter left / total']} rows={d.inventory.map((i) => [i.ticket_type, `${i.available} / ${i.total}`, `${i.offline_available} / ${i.offline_total}`])} />
           <h2 className="mb-3 mt-8 text-xl text-white">Sales by payment type</h2>
-          <Table head={['Channel', 'Payment', 'Tickets', 'Revenue']} rows={(d.by_channel || []).map((c) => [c.channel, c.payment_method === 'razorpay' ? 'Online' : c.payment_method.toUpperCase(), c.tickets, inr(c.revenue)])} empty="No paid bookings yet." />
+          <Table head={['Channel', 'Payment', 'Tickets', 'Revenue']} rows={(d.by_channel || []).map((c) => [c.channel, c.payment_method.toUpperCase(), c.tickets, inr(c.revenue)])} empty="No paid bookings yet." />
           <h2 className="mb-3 mt-8 text-xl text-white">Sales by category</h2>
           <Table head={['Ticket', 'Tickets sold', 'Revenue']} rows={d.sales_by_category.map((c) => [c.ticket_type__name, c.tickets, inr(c.revenue)])} empty="No paid bookings yet." />
         </>

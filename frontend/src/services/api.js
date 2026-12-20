@@ -64,8 +64,6 @@ export const api = {
   createBooking: (payload, idempotencyKey) =>
     request('/bookings/', { method: 'POST', body: payload, headers: { 'Idempotency-Key': idempotencyKey, ...guestAuth() } })
       .catch((e) => { if (e.status === 401) guestSession.clear(); throw e }),
-  verifyPayment: (reference, payload) =>
-    request(`/bookings/${reference}/verify-payment/`, { method: 'POST', body: payload }),
   submitUtr: (reference, payload) =>
     request(`/bookings/${reference}/submit-utr/`, { method: 'POST', body: payload }),
   findBookings: (email, phone) => request('/bookings/find/', { method: 'POST', body: { email, phone } }),

@@ -16,13 +16,6 @@ class SubmitUTRSerializer(serializers.Serializer):
     utr = serializers.CharField(max_length=40, required=False, allow_blank=True, default="")
 
 
-class VerifyPaymentSerializer(serializers.Serializer):
-    access_token = serializers.CharField()
-    razorpay_order_id = serializers.CharField()
-    razorpay_payment_id = serializers.CharField()
-    razorpay_signature = serializers.CharField()
-
-
 class TicketSerializer(serializers.ModelSerializer):
     serial = serializers.SerializerMethodField()
 

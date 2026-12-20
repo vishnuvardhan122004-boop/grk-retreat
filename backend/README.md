@@ -1,4 +1,4 @@
-# GRK Retreat backend (Django REST + PostgreSQL + Razorpay)
+# GRK Retreat backend (Django REST + PostgreSQL, UPI payments)
 
 ## Local setup
 ```
@@ -23,11 +23,9 @@ bookings; **Audit logs** shows security-relevant actions.
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `event/` | Published event with images, programme, tickets and live availability |
-| POST | `bookings/` | Create booking + Razorpay order. Body: `ticket_type, quantity, name, phone, email, accept_terms`. Optional `Idempotency-Key` header. Returns `reference, access_token, amount, razorpay{key_id, order_id, amount_paise}` |
-| POST | `bookings/{ref}/verify-payment/` | Body: `access_token, razorpay_order_id, razorpay_payment_id, razorpay_signature`. Signature checked server-side |
+| POST | `bookings/` | Create a pending booking; guest pays by UPI, organiser confirms in /console. Body: `ticket_type, quantity, name, phone, email, accept_terms`. Optional `Idempotency-Key` header. Returns `reference, access_token, amount, upi{upi_id, link, qr_url}` |
 | GET | `bookings/{ref}/?token=` | Status + tickets (tickets only when paid) |
 | GET | `tickets/{id}/qr.png?token=[&download=1]` | QR image |
-| POST | `payments/razorpay/webhook/` | Razorpay webhook (HMAC verified, idempotent by event id) |
 | POST | `auth/token/` | Staff login → token (`Authorization: Token …`) |
 | POST | `checkin/` | Staff only. Body `{code}` (QR contents) |
 | GET | `admin-api/dashboard/`, `admin-api/bookings.csv` | Staff only |
@@ -36,10 +34,10 @@ Example create response:
 ```json
 {"reference":"GRK-1A2B3C4D","access_token":"…","amount":"699.00","currency":"INR",
  "expires_at":"2026-12-30T10:15:00Z",
- "razorpay":{"key_id":"rzp_live_…","order_id":"order_…","amount_paise":69900}}
+
 ```
 Errors: `{"error":{"code":"sold_out","message":"…"}}`. The success page must come from
-`verify-payment` / `GET bookings/{ref}` returning `status: "paid"`, never from the Razorpay checkout callback alone.
+the organiser pressing Confirm in /console; a guest tapping "I have paid" never issues tickets.
 
 ## Payments & inventory
 - Prices are computed on the server (ticket price + event tax % + fee %). Client totals are display-only.
@@ -47,8 +45,7 @@ Errors: `{"error":{"code":"sold_out","message":"…"}}`. The success page must c
   Lapsed holds stop counting immediately even before the command runs.
 - Payment arriving after the hold expired still issues tickets (money was taken).
 - Counter (offline) sales: `/counter` page, cash or UPI recorded per sale, separate counter stock set per ticket type in the console. Counter accounts are created in the console Team tab (max 3 admin accounts).
-- Configure the Razorpay webhook to `https://<api>/api/v1/payments/razorpay/webhook/` with events
-  `payment.captured`, `payment.failed`, `order.paid`, and put its secret in `RAZORPAY_WEBHOOK_SECRET`.
+- Set `UPI_ID` and `UPI_PAYEE_NAME` (or the event UPI fields in admin).
 
 ## Deployment
 1. Provision PostgreSQL; set env vars from `.env.example` (never commit real secrets).
@@ -62,7 +59,7 @@ Errors: `{"error":{"code":"sold_out","message":"…"}}`. The success page must c
 
 ## Status
 28 automated tests (bookings, pricing, inventory, payments/webhooks, auth, QR check-in). Tested on SQLite only so far;
-run the suite against PostgreSQL and do a Razorpay test-mode end-to-end before launch. Not yet declared production-ready.
+run the suite against PostgreSQL and do a UPI end-to-end before launch. Not yet declared production-ready.
 
 ## Railway + Vercel (current setup)
 - Railway service `api` (root `/backend`, Dockerfile) + Postgres + volume at `/data` for uploaded images.

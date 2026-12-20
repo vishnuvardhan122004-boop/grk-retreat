@@ -15,12 +15,12 @@ const DEFAULTS = {
 6. Fire camp and cracker show areas must be used only as directed by staff. Guests attend at their own risk and must follow staff instructions.
 7. The organiser may change the programme for safety or weather reasons.`,
   privacy_text: `We collect your name, mobile number and email only to issue and verify your tickets and to contact you about the event.
-Payments are processed securely by our payment gateway partner. We never store your card details; payment records we receive may include limited payment details such as your UPI ID.
+Payments are made directly by UPI to the organiser. We never ask for or store your card or UPI PIN; we only record the transaction ID you send us.
 We do not sell your data. Contact the organiser to ask for your details to be corrected or removed.`,
 }
 const REFUND = `All tickets are non-refundable and non-cancellable. Once a ticket is issued, we cannot cancel it or refund the amount, and we do not offer exchanges or transfers of tickets for other dates.
 
-Failed or duplicate payments: if money is deducted from your account but no ticket is issued, or if you are charged twice for the same booking, the amount is returned automatically to the original payment method by the payment gateway, usually within 5 to 7 working days. If it does not arrive, contact us with your booking reference and payment details.
+Payment problems: if money is deducted from your account but your booking is not confirmed, or if you paid twice for the same booking, contact us with your booking reference and transaction ID so we can sort it out.
 
 If the organiser cancels the event, we will announce the next steps on our website and contact guests on the mobile number used for booking.`
 const kinds = {

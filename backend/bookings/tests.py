@@ -12,25 +12,11 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from bookings import services
-from bookings.models import Booking, Payment, Ticket, WebhookEvent
+from bookings.models import Booking, Ticket
 from events.models import Event, TicketType
 from bookings.serials import make_label as L
 
-KEY_SECRET = "test_key_secret"
-HOOK_SECRET = "test_hook_secret"
-_order_counter = iter(range(1, 10_000))
-
-
-def fake_create_order(amount, receipt):
-    return {"id": f"order_{next(_order_counter)}", "amount": amount}
-
-
-def sig(order_id, payment_id):
-    return hmac.new(KEY_SECRET.encode(), f"{order_id}|{payment_id}".encode(), hashlib.sha256).hexdigest()
-
-
-@override_settings(RAZORPAY_KEY_ID="rzp_test_x", RAZORPAY_KEY_SECRET=KEY_SECRET,
-                   RAZORPAY_WEBHOOK_SECRET=HOOK_SECRET,
+@override_settings(UPI_ID="test@bank", UPI_PAYEE_NAME="GRK Retreat",
                    REST_FRAMEWORK={**__import__("django.conf").conf.settings.REST_FRAMEWORK,
                                    "DEFAULT_THROTTLE_CLASSES": []})
 class Base(TestCase):
@@ -41,11 +27,6 @@ class Base(TestCase):
         self.tt = TicketType.objects.create(event=self.event, name="GA", price=Decimal("699"),
                                             total_inventory=5, max_per_booking=4)
         self.client = APIClient()
-        p = mock.patch("bookings.gateway.create_order", side_effect=fake_create_order)
-        p.start()
-        self.addCleanup(p.stop)
-        self.order_payments = mock.patch("bookings.gateway.order_payments", return_value=[]).start()
-        self.addCleanup(mock.patch.stopall)
 
     def guest(self, phone="9876543210", name="Asha", email="a@example.com", password="guest-pass-1"):
         """A logged-in API client for a registered guest (registers on first use)."""
@@ -65,12 +46,10 @@ class Base(TestCase):
         return self.guest(phone, name, email).post("/api/v1/bookings/", data, format="json")
 
     def pay(self, resp):
+        """UPI is confirmed by the organiser: simulate the console Confirm button, return the booking detail."""
         d = resp.json()
-        oid = d["razorpay"]["order_id"]
-        pid = f"pay_{oid}"
-        return self.client.post(f"/api/v1/bookings/{d['reference']}/verify-payment/", {
-            "access_token": d["access_token"], "razorpay_order_id": oid,
-            "razorpay_payment_id": pid, "razorpay_signature": sig(oid, pid)}, format="json")
+        services.admin_confirm(d["reference"], "test")
+        return self.client.get(f"/api/v1/bookings/{d['reference']}/?token={d['access_token']}")
 
 
 class BookingTests(Base):
@@ -81,7 +60,6 @@ class BookingTests(Base):
         self.assertEqual(b.subtotal, Decimal("1398.00"))
         self.assertEqual(b.tax, Decimal("251.64"))
         self.assertEqual(Decimal(r.json()["amount"]), b.total)
-        self.assertEqual(Payment.objects.get().amount_paise, int(b.total * 100))
 
     def test_terms_required(self):
         self.assertEqual(self.book(accept_terms=False).status_code, 400)
@@ -144,41 +122,20 @@ class InventoryTests(Base):
         self.pay(self.book(3))
         self.assertEqual(self.tt.available(), 2)
 
-    def test_late_payment_still_issues_tickets(self):
-        r = self.book(4)
-        d = r.json()
-        Booking.objects.update(expires_at=timezone.now() - timedelta(minutes=1))
-        services.expire_stale_bookings()
-        self.pay(self.book(4))  # someone else buys it
-        late = self.client.post(f"/api/v1/bookings/{d['reference']}/verify-payment/", {
-            "access_token": d["access_token"], "razorpay_order_id": d["razorpay"]["order_id"],
-            "razorpay_payment_id": "pay_late", "razorpay_signature": sig(d["razorpay"]["order_id"], "pay_late")},
-            format="json")
-        self.assertEqual(late.json()["status"], "paid")  # money was taken, so the guest gets tickets
-        self.assertEqual(Ticket.objects.count(), 8)
-
 
 class PaymentTests(Base):
-    def test_valid_signature_confirms_and_issues_tickets(self):
+    def test_confirm_issues_tickets(self):
         r = self.pay(self.book(2))
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["status"], "paid")
         self.assertEqual(len(r.json()["tickets"]), 2)
 
-    def test_verify_is_idempotent(self):
+    def test_confirm_twice_is_safe(self):
         resp = self.book(2)
         self.pay(resp)
-        self.pay(resp)
+        with self.assertRaises(services.BookingError):
+            self.pay(resp)  # confirming twice never issues extra tickets
         self.assertEqual(Ticket.objects.count(), 2)
-
-    def test_bad_signature_rejected(self):
-        d = self.book().json()
-        r = self.client.post(f"/api/v1/bookings/{d['reference']}/verify-payment/", {
-            "access_token": d["access_token"], "razorpay_order_id": d["razorpay"]["order_id"],
-            "razorpay_payment_id": "pay_1", "razorpay_signature": "deadbeef"}, format="json")
-        self.assertEqual(r.status_code, 400)
-        self.assertEqual(Booking.objects.get().status, "pending")
-        self.assertEqual(Ticket.objects.count(), 0)
 
     def test_wrong_token_is_404_idor(self):
         d = self.book().json()
@@ -186,41 +143,6 @@ class PaymentTests(Base):
         self.assertEqual(r.status_code, 404)
         r = self.client.get(f"/api/v1/bookings/{d['reference']}/")
         self.assertEqual(r.status_code, 404)
-
-    def _hook(self, event_id, event_type, order_id, amount, payment_id="pay_w1", secret=HOOK_SECRET):
-        body = json.dumps({"event": event_type, "payload": {"payment": {"entity": {
-            "id": payment_id, "order_id": order_id, "amount": amount}}}}).encode()
-        s = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
-        return self.client.post("/api/v1/payments/razorpay/webhook/", data=body, content_type="application/json",
-                                HTTP_X_RAZORPAY_SIGNATURE=s, HTTP_X_RAZORPAY_EVENT_ID=event_id)
-
-    def test_webhook_confirms_payment(self):
-        d = self.book().json()
-        r = self._hook("evt_1", "payment.captured", d["razorpay"]["order_id"], d["razorpay"]["amount_paise"])
-        self.assertEqual(r.status_code, 200)
-        self.assertEqual(Booking.objects.get().status, "paid")
-
-    def test_webhook_duplicate_is_idempotent(self):
-        d = self.book().json()
-        args = ("evt_1", "payment.captured", d["razorpay"]["order_id"], d["razorpay"]["amount_paise"])
-        self._hook(*args)
-        r = self._hook(*args)
-        self.assertEqual(r.json()["status"], "duplicate_ignored")
-        self.assertEqual(Ticket.objects.count(), 1)
-        self.assertEqual(WebhookEvent.objects.count(), 1)
-
-    def test_webhook_bad_signature_rejected(self):
-        d = self.book().json()
-        r = self._hook("evt_2", "payment.captured", d["razorpay"]["order_id"],
-                       d["razorpay"]["amount_paise"], secret="wrong")
-        self.assertEqual(r.status_code, 400)
-        self.assertEqual(Booking.objects.get().status, "pending")
-
-    def test_webhook_amount_mismatch_ignored(self):
-        d = self.book().json()
-        self._hook("evt_3", "payment.captured", d["razorpay"]["order_id"], 100)
-        self.assertEqual(Booking.objects.get().status, "pending")
-
 
 class QRAndAuthTests(Base):
     def setUp(self):
@@ -342,7 +264,7 @@ class QRAndAuthTests(Base):
         self.assertEqual(c.get("/api/v1/admin-api/bookings/?status=pending").json()["count"], 0)
         acts = [a["action"] for a in c.get("/api/v1/admin-api/activity/").json()]
         self.assertIn("checkin.ok", acts)
-        self.assertIn("booking.paid", acts)
+        self.assertIn("booking.admin_confirmed", acts)
         self.assertTrue(c.get("/api/v1/admin-api/activity/?action=checkin").json())
 
     def test_csv_formula_injection_neutralised(self):
@@ -495,39 +417,6 @@ class ContentAdminTests(Base):
 
 
 class SeniorReviewTests(Base):
-    def test_lost_callback_is_recovered_by_reconciliation(self):
-        d = self.book(2).json()
-        self.order_payments.return_value = [{"id": "pay_lost", "status": "captured", "amount": d["razorpay"]["amount_paise"]}]
-        r = self.client.get(f"/api/v1/bookings/{d['reference']}/?token={d['access_token']}").json()
-        self.assertEqual((r["status"], len(r["tickets"])), ("paid", 2))
-        self.assertEqual(Payment.objects.get().razorpay_payment_id, "pay_lost")
-
-    def test_reconcile_ignores_wrong_amount_and_uncaptured(self):
-        d = self.book(1).json()
-        self.order_payments.return_value = [{"id": "p1", "status": "captured", "amount": 100},
-                                             {"id": "p2", "status": "failed", "amount": d["razorpay"]["amount_paise"]}]
-        r = self.client.get(f"/api/v1/bookings/{d['reference']}/?token={d['access_token']}").json()
-        self.assertEqual((r["status"], r["tickets"]), ("pending", []))
-
-    def test_gateway_down_during_reconcile_is_harmless(self):
-        d = self.book(1).json()
-        self.order_payments.side_effect = RuntimeError("down")
-        r = self.client.get(f"/api/v1/bookings/{d['reference']}/?token={d['access_token']}")
-        self.assertEqual((r.status_code, r.json()["status"]), (200, "pending"))
-
-    def test_expiry_job_reconciles_before_expiring(self):
-        d = self.book(1).json()
-        Booking.objects.update(expires_at=timezone.now() - timedelta(minutes=1))
-        self.order_payments.return_value = [{"id": "pay_x", "status": "captured", "amount": d["razorpay"]["amount_paise"]}]
-        services.expire_stale_bookings()
-        self.assertEqual(Booking.objects.get().status, "paid")
-
-    def test_gateway_failure_releases_hold(self):
-        with mock.patch("bookings.gateway.create_order", side_effect=RuntimeError("razorpay down")):
-            self.assertEqual(self.book(4).status_code, 400)
-        self.assertEqual(Booking.objects.get().status, "cancelled")
-        self.assertEqual(self.tt.available(), 5)
-
     def test_idempotency_key_reuse_with_different_payload_rejected(self):
         h = {"HTTP_IDEMPOTENCY_KEY": "k1"}
         base = {"ticket_type": self.tt.id, "quantity": 1, "name": "Asha", "phone": "9876543210", "email": "a@example.com", "accept_terms": True}
@@ -710,103 +599,6 @@ class AccountTests(Base):
         self.assertEqual(APIClient().get("/api/v1/me/bookings/").status_code, 401)
 
 
-@override_settings(PAYMENT_MODE="link", FRONTEND_URL="https://grk.example")
-class PaymentLinkTests(Base):
-    def setUp(self):
-        super().setUp()
-        self.link = mock.patch("bookings.gateway.create_payment_link", side_effect=lambda amt, ref, *a, **k: {
-            "id": f"plink_{ref}", "short_url": "https://rzp.io/i/abc"}).start()
-        self.fetch = mock.patch("bookings.gateway.fetch_payment_link").start()
-
-    def test_booking_returns_hosted_url(self):
-        d = self.book().json()
-        self.assertEqual(d["payment_url"], "https://rzp.io/i/abc")
-        self.assertTrue(d["razorpay"]["order_id"].startswith("plink_"))
-        self.assertIn("/booking/", self.link.call_args.args[3])
-
-    def test_webhook_payment_link_paid(self):
-        d = self.book().json()
-        body = json.dumps({"event": "payment_link.paid", "payload": {
-            "payment_link": {"entity": {"id": d["razorpay"]["order_id"], "amount_paid": d["razorpay"]["amount_paise"]}},
-            "payment": {"entity": {"id": "pay_L1"}}}}).encode()
-        s = hmac.new(HOOK_SECRET.encode(), body, hashlib.sha256).hexdigest()
-        r = self.client.post("/api/v1/payments/razorpay/webhook/", data=body, content_type="application/json",
-                             HTTP_X_RAZORPAY_SIGNATURE=s, HTTP_X_RAZORPAY_EVENT_ID="evt_L1")
-        self.assertEqual(r.status_code, 200)
-        self.assertEqual(Booking.objects.get().status, "paid")
-
-    def test_reconcile_picks_up_paid_link(self):
-        d = self.book().json()
-        self.fetch.return_value = {"status": "paid", "amount_paid": d["razorpay"]["amount_paise"],
-                                   "payments": [{"payment_id": "pay_L2"}]}
-        r = self.client.get(f"/api/v1/bookings/{d['reference']}/?token={d['access_token']}")
-        self.assertEqual(r.json()["status"], "paid")
-
-
-@override_settings(PAYMENT_MODE="cashfree", FRONTEND_URL="https://grk.example", CASHFREE_SECRET_KEY="cf_secret",
-                   CASHFREE_APP_ID="app", CASHFREE_ENV="sandbox")
-class CashfreeTests(Base):
-    def setUp(self):
-        super().setUp()
-        self.create = mock.patch("bookings.gateway.cashfree_create_order", side_effect=lambda oid, *a, **k: {
-            "order_id": oid, "payment_session_id": "sess_1"}).start()
-        self.fetch = mock.patch("bookings.gateway.cashfree_fetch_order").start()
-        self.pays = mock.patch("bookings.gateway.cashfree_order_payments", return_value=[
-            {"payment_status": "SUCCESS", "cf_payment_id": 777}]).start()
-
-    def test_booking_returns_session(self):
-        d = self.book().json()
-        self.assertEqual(d["cashfree"], {"payment_session_id": "sess_1", "mode": "sandbox"})
-        self.assertTrue(d["razorpay"]["order_id"].startswith("cf_"))
-
-    def test_return_page_confirms_paid_order(self):
-        d = self.book().json()
-        self.fetch.return_value = {"order_status": "PAID", "order_amount": d["razorpay"]["amount_paise"] / 100}
-        r = self.client.get(f"/api/v1/bookings/{d['reference']}/?token={d['access_token']}")
-        self.assertEqual(r.json()["status"], "paid")
-
-    def test_unpaid_order_stays_pending(self):
-        d = self.book().json()
-        self.fetch.return_value = {"order_status": "ACTIVE", "order_amount": d["razorpay"]["amount_paise"] / 100}
-        r = self.client.get(f"/api/v1/bookings/{d['reference']}/?token={d['access_token']}")
-        self.assertEqual(r.json()["status"], "pending")
-
-    def _hook(self, order_id, secret="cf_secret"):
-        import base64
-        body = json.dumps({"type": "PAYMENT_SUCCESS_WEBHOOK", "data": {"order": {"order_id": order_id}}}).encode()
-        ts = "1700000000"
-        sg = base64.b64encode(hmac.new(secret.encode(), ts.encode() + body, hashlib.sha256).digest()).decode()
-        return self.client.post("/api/v1/payments/cashfree/webhook/", data=body, content_type="application/json",
-                                HTTP_X_WEBHOOK_SIGNATURE=sg, HTTP_X_WEBHOOK_TIMESTAMP=ts)
-
-    def test_webhook_confirms_after_refetch(self):
-        d = self.book().json()
-        self.fetch.return_value = {"order_status": "PAID", "order_amount": d["razorpay"]["amount_paise"] / 100}
-        self.assertEqual(self._hook(d["razorpay"]["order_id"]).status_code, 200)
-        self.assertEqual(Booking.objects.get().status, "paid")
-
-    def test_webhook_bad_signature(self):
-        d = self.book().json()
-        self.assertEqual(self._hook(d["razorpay"]["order_id"], secret="x").status_code, 400)
-
-
-@override_settings(PAYMENT_MODE="cashfree", FRONTEND_URL="https://grk.example")
-class CashfreeFailureTests(Base):
-    def test_gateway_error_is_shown_and_retry_works(self):
-        from bookings.gateway import GatewayError
-        c = self.guest()
-        with mock.patch("bookings.gateway.cashfree_create_order", side_effect=GatewayError("Cashfree 401: authentication Failed")):
-            r = c.post("/api/v1/bookings/", {"ticket_type": self.tt.id, "quantity": 1, "accept_terms": True},
-                       format="json", HTTP_IDEMPOTENCY_KEY="k1")
-        self.assertEqual(r.status_code, 400)
-        self.assertIn("authentication Failed", r.json()["error"]["message"] if "error" in r.json() else str(r.json()))
-        with mock.patch("bookings.gateway.cashfree_create_order", return_value={"order_id": "cf_x", "payment_session_id": "s"}):
-            r = c.post("/api/v1/bookings/", {"ticket_type": self.tt.id, "quantity": 1, "accept_terms": True},
-                       format="json", HTTP_IDEMPOTENCY_KEY="k1")
-        self.assertEqual(r.status_code, 201)
-
-
-@override_settings(PAYMENT_MODE="upi")
 class UPITests(Base):
     def setUp(self):
         super().setUp()
@@ -854,7 +646,7 @@ class UPITests(Base):
         self.assertEqual(Ticket.objects.count(), 1)
 
 
-@override_settings(PAYMENT_MODE="upi", UPI_ID="env@bank", UPI_PAYEE_NAME="GRK Retreat")
+@override_settings(UPI_ID="env@bank", UPI_PAYEE_NAME="GRK Retreat")
 class UPIEnvFallbackTests(Base):
     def test_env_upi_id_used_when_event_has_none(self):
         d = self.book().json()

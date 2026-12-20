@@ -7,8 +7,6 @@ import { useEvent } from '../hooks/useEvent'
 import AuthForm from '../components/AuthForm'
 import { useGuest } from '../hooks/useGuest'
 import { api, guestApi } from '../services/api'
-import { openCheckout } from '../services/razorpay'
-import { openCashfree } from '../services/cashfree'
 import { inr, isPlaceholder } from '../lib'
 
 const STEPS = ['Ticket', 'Quantity', 'Your account', 'Summary', 'Terms', 'Payment']
@@ -36,7 +34,7 @@ export default function Booking() {
   }, [booking?.upi])
 
   const ticket = useMemo(() => event?.ticket_types.find((t) => t.id === ticketId), [event, ticketId])
-  // DISPLAY-ONLY estimate. The server recalculates the real amount and Razorpay charges that.
+  // DISPLAY-ONLY estimate. The server recalculates the real amount.
   const est = useMemo(() => {
     if (!ticket) return null
     const sub = Number(ticket.price) * qty
@@ -80,32 +78,9 @@ export default function Booking() {
         b = await api.createBooking(body, idemRef)
         setBooking(b)
       }
-      if (b.upi) return // UPI mode: the guest now pays and sends the transaction ID below
-      if (b.cashfree) { // Cashfree hosted checkout; it sends the guest back to the ticket page
-        await openCashfree(b.cashfree.payment_session_id, b.cashfree.mode)
-        return
-      }
-      if (b.payment_url) { // hosted Razorpay payment page; it sends the guest back to the ticket page
-        window.location.href = b.payment_url
-        return
-      }
-      const r = await openCheckout({
-        keyId: b.razorpay.key_id, orderId: b.razorpay.order_id, amountPaise: b.razorpay.amount_paise,
-        name: event.name, description: `${qty} × ${ticket.name}`,
-        prefill: { name: form.name, email: form.email, contact: form.phone },
-      })
-      // Only the backend can confirm payment. We send the proof and wait for its verdict.
-      try {
-        await api.verifyPayment(b.reference, { access_token: b.access_token, ...r })
-      } catch (ve) {
-        // Money may have left the account even if this call failed (flaky network). The ticket page asks the
-        // server to re-check with Razorpay, so go there unless the server explicitly rejected the signature.
-        if (ve.code === 'bad_signature') throw ve
-      }
-      navigate(`/booking/${b.reference}?token=${encodeURIComponent(b.access_token)}`)
+      // The guest now pays by UPI and taps "I have paid" below.
     } catch (e) {
-      if (e.message === 'dismissed') setMsg('Payment window closed. Your tickets are held for a few minutes - you can try again.')
-      else setMsg(e.message)
+      setMsg(e.message)
     } finally {
       setBusy(false)
     }
