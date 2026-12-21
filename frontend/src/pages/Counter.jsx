@@ -76,6 +76,14 @@ export default function Counter() {
             </select>
           )}
           <p className="text-sm text-neutral-400">{tt.name} · {inr(tt.price)} each · <strong className={tt.available ? 'text-gold' : 'text-red-300'}>{tt.available}</strong> counter ticket{tt.available === 1 ? '' : 's'} left of {tt.total}</p>
+          {tt.available === 0 && (
+            <div role="alert" className="border border-red-400/40 bg-red-500/10 p-3 text-sm text-red-200">
+              {tt.total === 0
+                ? <>Counter sales are switched off because the counter stock is 0. An admin must open <span className="text-gold">/console</span> → Edit site → Tickets, prices &amp; stock and set <strong>Offline tickets (counter, cash/UPI)</strong> to how many tickets the counter may sell, then tap Refresh here.</>
+                : <>All {tt.total} counter tickets are sold. An admin can raise <strong>Offline tickets (counter, cash/UPI)</strong> in <span className="text-gold">/console</span> → Edit site → Tickets, prices &amp; stock, then tap Refresh here.</>}
+              <button type="button" onClick={load} className="mt-2 block underline">Refresh</button>
+            </div>
+          )}
           <div className="flex items-center justify-between">
             <span className="text-neutral-300">Guests</span>
             <div className="flex items-center gap-4">
