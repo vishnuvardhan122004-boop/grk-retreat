@@ -7,7 +7,9 @@ const GALLERY_QR_LIMIT = 2000
 
 // There is deliberately no upi:// "open my app" button here. PhonePe and other apps decline payments opened from
 // a website link when the payee is a personal UPI ID ("declined for security reasons"). Paying the same
-// UPI ID by typing it, or by scanning the QR, is allowed.
+// UPI ID by typing it, or by scanning the QR, is allowed. On iPhone, upi:// links can also open WhatsApp.
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+
 export default function UpiPay({ upi, amount, reference, qrTick }) {
   const [copied, setCopied] = useState(null)
   const [note, setNote] = useState(null)
@@ -28,12 +30,23 @@ export default function UpiPay({ upi, amount, reference, qrTick }) {
     try {
       const res = await fetch(upi.qr_url)
       if (!res.ok) throw new Error('qr')
-      const url = URL.createObjectURL(await res.blob())
-      const a = Object.assign(document.createElement('a'), { href: url, download: `pay-${reference}.png` })
+      const blob = await res.blob()
+      const file = new File([blob], `pay-${reference}.png`, { type: 'image/png' })
+      // iPhone downloads go to Files, where UPI apps can't pick them. The share sheet has "Save Image" (Photos).
+      if (isIOS && navigator.canShare?.({ files: [file] })) {
+        setNote('Choose Save Image. Then in your UPI app, tap Scan and pick it from your photos.')
+        await navigator.share({ files: [file] })
+        return
+      }
+      const url = URL.createObjectURL(blob)
+      const a = Object.assign(document.createElement('a'), { href: url, download: file.name })
       document.body.appendChild(a); a.click(); a.remove()
       setTimeout(() => URL.revokeObjectURL(url), 2000)
       setNote('QR saved. In your UPI app, tap Scan, then choose it from your gallery.')
-    } catch { setNote('Could not save the QR. Take a screenshot of it instead.') }
+    } catch (e) {
+      if (e.name === 'AbortError') return setNote(null) // guest closed the share sheet
+      setNote('Could not save the QR. Take a screenshot of it instead.')
+    }
   }
 
   const field = (key, label, value, shown) => (
