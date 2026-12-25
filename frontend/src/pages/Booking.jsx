@@ -4,6 +4,7 @@ import { ArrowLeft, Minus, Plus } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import { ErrorState, Loading } from '../components/Status'
 import { useEvent } from '../hooks/useEvent'
+import UpiPay from '../components/UpiPay'
 import AuthForm from '../components/AuthForm'
 import { useGuest } from '../hooks/useGuest'
 import { api, guestApi } from '../services/api'
@@ -175,12 +176,8 @@ export default function Booking() {
 
           {step === 5 && est && booking?.upi && (
             <div className="space-y-4">
-              <p className="text-neutral-300">Pay <strong className="text-gold">{inr(booking.amount)}</strong> with any UPI app, then enter the 12-digit transaction ID (UTR) below.</p>
-              <div className="flex flex-col items-center gap-3 border border-gold/40 bg-coal p-5">
-                <img src={`${booking.upi.qr_url}&t=${qrTick}`} alt="UPI QR code to pay" className="h-56 w-56 bg-white p-2" />
-                <p className="text-sm text-neutral-400">UPI ID: <span className="font-mono text-white">{booking.upi.upi_id}</span></p>
-                <a href={booking.upi.link} className="btn btn-line !min-h-[40px]">Open my UPI app</a>
-              </div>
+              <p className="text-neutral-300">Pay <strong className="text-gold">{inr(booking.amount)}</strong> with any UPI app.</p>
+              <UpiPay upi={booking.upi} amount={booking.amount} reference={booking.reference} qrTick={qrTick} />
               <label className="block text-sm text-neutral-300">UPI transaction ID (UTR, 12 digits) - optional, but it speeds up confirmation
                 <input className="input mt-1" inputMode="numeric" maxLength={12} value={utr} onChange={(e) => setUtr(e.target.value.replace(/\D/g, ''))} placeholder="e.g. 412345678901" />
               </label>
