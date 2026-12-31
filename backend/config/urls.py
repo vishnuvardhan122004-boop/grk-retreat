@@ -45,6 +45,7 @@ api = [
     path("tickets/<str:ticket_id>/qr.png", b.TicketQRView.as_view()),
     path("auth/token/", b.StaffTokenView.as_view()),
     path("checkin/", b.CheckInView.as_view()),
+    path("checkin/search/", b.CheckInSearchView.as_view()),
     path("checkin/lookup/", b.CheckInLookupView.as_view()),
     path("bookings/<str:reference>/qr.png", b.BookingQRView.as_view()),
     path("counter/info/", c.CounterInfoView.as_view()),

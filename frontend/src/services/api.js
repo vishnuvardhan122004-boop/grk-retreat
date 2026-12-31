@@ -2,11 +2,12 @@
 const BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
 
 export class ApiError extends Error {
-  constructor(message, code, status, fields) {
+  constructor(message, code, status, fields, booking) {
     super(message)
     this.code = code
     this.status = status
     this.fields = fields
+    this.booking = booking // gate refusals say whose booking it is
   }
 }
 
@@ -27,7 +28,7 @@ async function request(path, { method = 'GET', body, headers = {}, raw = false, 
   if (!res.ok) {
     const msg = data?.error?.message || 'Something went wrong. Please try again.'
     const fieldMsg = !data?.error && typeof data === 'object' ? Object.entries(data).map(([k, v]) => `${k}: ${[].concat(v).join(' ')}`).join(' · ') : null
-    throw new ApiError(fieldMsg || msg, data?.error?.code, res.status, data?.error ? undefined : data)
+    throw new ApiError(fieldMsg || msg, data?.error?.code, res.status, data?.error ? undefined : data, data?.error?.booking)
   }
   return data
 }
@@ -88,8 +89,10 @@ export const staffApi = {
     staffSession.set(r)
     return r
   },
-  lookup: (code) => guarded(() => request('/checkin/lookup/', { method: 'POST', body: { code }, headers: auth() })),
-  checkIn: (code, admit) => guarded(() => request('/checkin/', { method: 'POST', body: { code, admit }, headers: auth() })),
+  // id is {code} from a scanned QR, or {reference} picked from the guest search
+  lookup: (id) => guarded(() => request('/checkin/lookup/', { method: 'POST', body: id, headers: auth() })),
+  checkIn: (id, admit) => guarded(() => request('/checkin/', { method: 'POST', body: { ...id, admit }, headers: auth() })),
+  searchGuests: (q) => guarded(() => request('/checkin/search/', { method: 'POST', body: { q }, headers: auth() })),
   dashboard: () => guarded(() => request('/admin-api/dashboard/', { headers: auth() })),
   bookings: (params) => guarded(() => request(`/admin-api/bookings/?${new URLSearchParams(params)}`, { headers: auth() })),
   bookingAction: (ref, action, body = {}) => guarded(() => request(`/admin-api/bookings/${ref}/${action}/`, { method: 'POST', body, headers: auth() })).finally(() => window.dispatchEvent(new Event('grk-admin-changed'))),
