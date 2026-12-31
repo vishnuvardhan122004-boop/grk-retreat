@@ -59,6 +59,7 @@ const EVENT_FIELDS = [
   { key: 'about_text', type: 'textarea', rows: 5, label: 'About the event', wide: true },
   { key: 'start_at', type: 'datetime', label: 'Starts (IST)' },
   { key: 'end_at', type: 'datetime', label: 'Ends (IST)' },
+  { key: 'last_entry_at', type: 'datetime', label: 'Last entry at the gate (IST)', hint: 'The scanner refuses guests after this time. Blank = no limit.' },
   { key: 'venue_name', label: 'Venue name' },
   { key: 'min_age', type: 'number', label: 'Minimum age (blank = none)' },
   { key: 'venue_address', type: 'textarea', label: 'Full address', wide: true },
@@ -86,7 +87,7 @@ function EventDetails({ toast }) {
   async function save() {
     setBusy(true)
     try {
-      const body = { ...ev, min_age: ev.min_age === '' ? null : ev.min_age, end_at: ev.end_at || null }
+      const body = { ...ev, min_age: ev.min_age === '' ? null : ev.min_age, end_at: ev.end_at || null, last_entry_at: ev.last_entry_at || null }
       setEv(await staffApi.saveEvent(body)); toast('Event details saved')
     } catch (e) { toast(e.message, false) } finally { setBusy(false) }
   }

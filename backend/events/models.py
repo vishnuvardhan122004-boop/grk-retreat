@@ -72,6 +72,8 @@ class Event(models.Model):
         max_digits=7, decimal_places=2, default=Decimal("40"), validators=[MinValueValidator(0)],
         help_text="Flat platform fee in rupees added once per online booking, whatever the number of tickets (not at the counter).",
     )
+    last_entry_at = models.DateTimeField(
+        null=True, blank=True, help_text="The gate scanner stops admitting guests after this time (IST). Blank = no limit.")
     is_published = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
