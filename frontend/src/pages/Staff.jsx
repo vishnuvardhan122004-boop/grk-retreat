@@ -1,40 +1,73 @@
 import { useEffect, useRef, useState } from 'react'
 import QrScanner from 'qr-scanner'
-import { Camera, CheckCircle2, LogOut, Minus, Plus, XCircle } from 'lucide-react'
+import { Camera, CheckCircle2, LogOut, Minus, Plus, Search, XCircle } from 'lucide-react'
 import StaffLogin from '../components/StaffLogin'
 import { staffApi, staffSession } from '../services/api'
 
-// Gate scanner for staff. Camera needs HTTPS (the live site is). A manual code box is the fallback.
+// Gate scanner for staff. Camera needs HTTPS (the live site is). Guests without a QR are found by search.
+const TITLES = {
+  cancelled: 'Booking cancelled', awaiting_confirmation: 'Payment not confirmed', unpaid: 'Not paid', expired: 'Booking expired',
+  payment_failed: 'Payment failed', invalid_ticket: 'Not our ticket', payment_qr: 'Payment QR, not a ticket',
+  not_found: 'Booking not found', already_checked_in: 'Already entered',
+}
+const clock = (t) => new Date(t).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+const looksLikeQr = (t) => t.length > 30 && t.includes(':')
+
 export default function Staff() {
   const [session, setSession] = useState(staffSession.get())
   const video = useRef(null)
   const scanner = useRef(null)
   const busy = useRef(false)
-  const [result, setResult] = useState(null) // {code, info} | {error}
+  const [result, setResult] = useState(null) // {id, info, manual} | {error, title, booking}
   const [count, setCount] = useState(1)
   const [done, setDone] = useState(null)
   const [manual, setManual] = useState('')
   const [camErr, setCamErr] = useState(null)
+  const [found, setFound] = useState(null) // {results, more, message}
+  const [working, setWorking] = useState(false)
 
   const logout = () => { staffSession.clear(); setSession(null) }
 
-  async function handle(code) {
+  function refuse(e) {
+    if (e.status === 401) return logout()
+    if (e.status === 403) return setResult({ error: 'This account is not allowed to check in guests.' })
+    setResult({ error: e.message, title: TITLES[e.code], booking: e.booking })
+  }
+
+  async function handle(text) {
     if (busy.current) return
     busy.current = true
     setDone(null)
+    setFound(null)
+    const id = { code: text.trim() }
     try {
-      const info = await staffApi.lookup(code.trim())
-      setCount(Math.max(info.remaining, 0) || 0)
+      const info = await staffApi.lookup(id)
+      setCount(info.remaining)
       if (info.guests === 1 && info.remaining === 1) {  // single guest: admit in one step
-        const r = await staffApi.checkIn(code.trim(), 1)
-        setDone(r)
+        setDone(await staffApi.checkIn(id, 1))
         return
       }
-      setResult({ code: code.trim(), info })
-    } catch (e) {
-      if (e.status === 401) return logout()
-      setResult({ error: e.status === 403 ? 'This account is not allowed to check in guests.' : e.message })
-    }
+      setResult({ id, info })
+    } catch (e) { refuse(e) }
+  }
+
+  // No QR: search, then staff pick the guest and confirm. Never admits in one step, because nothing was scanned.
+  async function lookUp(e) {
+    e.preventDefault()
+    const q = manual.trim()
+    if (!q || working) return
+    next()
+    if (looksLikeQr(q)) { setManual(''); handle(q); return }
+    busy.current = true // a QR in view must not replace the search results
+    setWorking(true)
+    try { setFound(await staffApi.searchGuests(q)) } catch (err) { refuse(err) } finally { setWorking(false) }
+  }
+
+  function pick(b) {
+    setFound(null)
+    if (b.reason) return setResult({ error: b.reason, title: TITLES[b.reason_code], booking: { ...b, guests: b.quantity } })
+    setCount(b.remaining)
+    setResult({ id: { reference: b.reference }, info: b, manual: true })
   }
 
   useEffect(() => {
@@ -46,16 +79,17 @@ export default function Staff() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session])
 
-  const next = () => { setResult(null); setDone(null); busy.current = false }
+  const next = () => { setResult(null); setDone(null); setFound(null); busy.current = false }
 
   async function admit() {
+    if (working) return // a double tap must not admit the group twice
+    setWorking(true)
     try {
-      const r = await staffApi.checkIn(result.code, count)
+      const r = await staffApi.checkIn(result.id, count)
       setDone(r)
       setResult(null)
-    } catch (e) {
-      setResult({ error: e.message })
-    }
+      setManual('')
+    } catch (e) { refuse(e) } finally { setWorking(false) }
   }
 
   if (!session) return <StaffLogin title="Gate check-in" onDone={setSession} />
@@ -77,6 +111,8 @@ export default function Staff() {
           <p className="text-xs uppercase tracking-widest text-neutral-500">{info.ticket_type} · {info.reference}</p>
           <p className="mt-1 break-words font-display text-3xl text-gold">{info.serials}</p>
           <p className="break-words text-xl text-white">{info.holder}</p>
+          <p className="text-neutral-400">{info.phone}</p>
+          {result.manual && info.remaining > 0 && <p className="mt-2 text-sm text-amber-300">No QR scanned. Ask the guest for the name and mobile number on this booking before you admit them.</p>}
           <p className="mt-2 text-neutral-300">{info.guests} guest{info.guests > 1 ? 's' : ''} · already in: {info.admitted} · left: <strong className="text-gold">{info.remaining}</strong></p>
           {info.remaining > 0 ? (
             <>
@@ -88,10 +124,10 @@ export default function Staff() {
                   <button className="flex h-12 w-12 items-center justify-center border border-white/30 disabled:opacity-30" disabled={count >= info.remaining} onClick={() => setCount(count + 1)} aria-label="More"><Plus size={18} /></button>
                 </div>
               </div>
-              <button className="btn btn-gold mt-4 w-full" onClick={admit}>Mark {count} as arrived</button>
+              <button className="btn btn-gold mt-4 w-full" disabled={working} onClick={admit}>{working ? 'Saving…' : `Mark ${count} as arrived`}</button>
             </>
           ) : (
-            <p className="mt-4 flex items-center gap-2 text-red-300"><XCircle />Everyone on this ticket has already entered{info.last_checkin_at && ` (${new Date(info.last_checkin_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })})`}.</p>
+            <p className="mt-4 flex items-center gap-2 text-red-300"><XCircle />Everyone on this ticket has already entered{info.last_checkin_at && ` at ${clock(info.last_checkin_at)}`}{info.last_checkin_by && `, scanned by ${info.last_checkin_by}`}.</p>
           )}
           <button className="btn btn-line mt-3 w-full !min-h-[40px]" onClick={next}>Cancel / scan next</button>
         </section>
@@ -99,7 +135,11 @@ export default function Staff() {
 
       {result?.error && (
         <section className="mt-4 border border-red-400/50 bg-red-950/30 p-5" role="alert">
-          <p className="flex items-center gap-2 text-red-200"><XCircle />{result.error}</p>
+          <p className="flex items-center gap-2 text-xl text-red-200"><XCircle className="shrink-0" />{result.title || 'Cannot admit'}</p>
+          <p className="mt-2 text-neutral-200">{result.error}</p>
+          {result.booking && (
+            <p className="mt-3 break-words text-sm text-neutral-400">{result.booking.holder} · {result.booking.phone}<br />{result.booking.reference} · {result.booking.guests} guest{result.booking.guests === 1 ? '' : 's'}</p>
+          )}
           <button className="btn btn-line mt-3 w-full !min-h-[40px]" onClick={next}>Scan next</button>
         </section>
       )}
@@ -112,10 +152,34 @@ export default function Staff() {
         </section>
       )}
 
-      <form className="mt-6 flex gap-2" onSubmit={(e) => { e.preventDefault(); if (manual) { handle(manual); setManual('') } }}>
-        <input className="input" placeholder="Paste QR code text (backup)" value={manual} onChange={(e) => setManual(e.target.value)} />
-        <button className="btn btn-line shrink-0 !px-4">Look up</button>
+      <form className="mt-6" onSubmit={lookUp}>
+        <label htmlFor="find" className="mb-1 block text-sm text-neutral-400">No QR? Find the guest</label>
+        <div className="flex gap-2">
+          <input id="find" className="input" placeholder="Serial, mobile or name" autoComplete="off" value={manual} onChange={(e) => setManual(e.target.value)} />
+          <button className="btn btn-line shrink-0 !px-4" disabled={working} aria-label="Find guest"><Search size={18} /></button>
+        </div>
       </form>
+
+      {found && (
+        <section className="mt-4" aria-live="polite">
+          {found.message && <p className="text-amber-300">{found.message}</p>}
+          <ul className="space-y-2">
+            {found.results.map((b) => (
+              <li key={b.reference}>
+                <button className="w-full border border-white/15 bg-coal p-4 text-left hover:border-gold" onClick={() => pick(b)}>
+                  <span className="block break-words text-lg text-white">{b.holder}</span>
+                  <span className="block text-sm text-neutral-400">{b.phone} · {b.serials || b.reference}</span>
+                  <span className={`mt-1 block text-sm ${b.reason || !b.remaining ? 'text-red-300' : 'text-green-300'}`}>
+                    {b.reason ? TITLES[b.reason_code] : b.remaining ? `${b.remaining} of ${b.guests} still to enter` : 'Everyone has entered'}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {found.more && <p className="mt-2 text-sm text-neutral-400">More guests match. Type the full mobile number to narrow it down.</p>}
+          <button className="btn btn-line mt-3 w-full !min-h-[40px]" onClick={next}>Back to scanning</button>
+        </section>
+      )}
     </main>
   )
 }

@@ -36,6 +36,16 @@ def err(message, code, http=400):
     return Response({"error": {"code": code, "message": message}}, status=http)
 
 
+def gate_err(e, http=400):
+    """A refusal at the gate: the reason, plus whose booking it is so staff can explain it to the guest."""
+    body = {"code": e.code, "message": e.message}
+    b = e.booking
+    if b is not None:
+        body["booking"] = {"reference": b.reference, "holder": b.customer_name, "phone": b.customer_phone,
+                           "guests": b.quantity, "ticket_type": b.ticket_type.name, "status": b.status}
+    return Response({"error": body}, status=http)
+
+
 def get_booking_or_404(reference, token):
     """IDOR protection: reference alone is never enough; the unguessable token must match."""
     b = Booking.objects.select_related("event", "ticket_type").filter(reference=reference).first()
@@ -188,7 +198,7 @@ class StaffTokenView(APIView):
 
 
 class CheckInView(APIView):
-    """Staff only. POST {code, admit?}. Without `admit` all remaining guests are admitted."""
+    """Staff only. POST {code or reference, admit?}. Without `admit` all remaining guests are admitted."""
     permission_classes = [IsAdminUser]
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "checkin"
@@ -198,11 +208,12 @@ class CheckInView(APIView):
             admit = request.data.get("admit")
             if admit is not None:
                 admit = int(admit)
-            result = services.check_in(request.data.get("code", ""), request.user, ip=client_ip(request), admit=admit)
+            result = services.check_in(request.data.get("code", ""), request.user, ip=client_ip(request), admit=admit,
+                                       reference=request.data.get("reference"))
         except (TypeError, ValueError):
             return err("Invalid guest count.", "invalid_count")
         except services.BookingError as e:
-            return err(e.message, e.code, 409 if e.code == "already_checked_in" else 400)
+            return gate_err(e, 409 if e.code == "already_checked_in" else 400)
         return Response(result)
 
 
@@ -214,9 +225,25 @@ class CheckInLookupView(APIView):
 
     def post(self, request):
         try:
-            return Response(services.lookup_booking(request.data.get("code", ""), request.user, ip=client_ip(request)))
+            return Response(services.lookup_booking(request.data.get("code", ""), request.user, ip=client_ip(request),
+                                                    reference=request.data.get("reference")))
+        except services.BookingError as e:
+            return gate_err(e)
+
+
+class CheckInSearchView(APIView):
+    """Staff only. POST {q}: find a guest without a QR by serial, booking reference, mobile number or name."""
+    permission_classes = [IsAdminUser]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "checkin"
+
+    def post(self, request):
+        try:
+            found = services.search_guests(request.data.get("q", ""))
         except services.BookingError as e:
             return err(e.message, e.code)
+        AuditLog.log("checkin.search", actor=request.user.username, ip=client_ip(request), found=len(found["results"]))
+        return Response(found)
 
 
 class BookingQRView(APIView):

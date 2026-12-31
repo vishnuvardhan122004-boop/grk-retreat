@@ -18,9 +18,10 @@ TWO = Decimal("0.01")
 
 
 class BookingError(Exception):
-    def __init__(self, message, code="booking_error"):
+    def __init__(self, message, code="booking_error", booking=None):
         super().__init__(message)
         self.message, self.code = message, code
+        self.booking = booking  # who the refusal is about, shown to gate staff only
 
 
 def compute_price(ticket_type: TicketType, quantity: int) -> dict:
@@ -134,25 +135,101 @@ def qr_png(ticket: Ticket) -> bytes:
     return buf.getvalue()
 
 
-def _resolve(code: str, staff_user, ip, lock=False):
-    """Return (booking, only_ticket_or_None) for a scanned code, or raise BookingError."""
-    try:
-        data = signing.loads(code or "", salt=settings.TICKET_SIGNING_SALT)
-    except signing.BadSignature:
-        AuditLog.log("checkin.invalid", actor=staff_user, ip=ip)
-        raise BookingError("Invalid ticket.", "invalid_ticket")
+def _clock(dt) -> str:
+    return timezone.localtime(dt).strftime("%d %b, %I:%M %p")
+
+
+def refusal(booking: Booking):
+    """Why this booking may not enter, as (code, message for gate staff), or None if it is a paid ticket."""
+    st = Booking.Status
+    if booking.status == st.PAID:
+        return None
+    if booking.status == st.CANCELLED:
+        return "cancelled", "This booking was cancelled by the organiser, so its ticket no longer works."
+    claimed = booking.upi_submitted_at
+    if booking.status == st.PENDING and booking.expires_at > timezone.now():
+        if claimed:
+            return "awaiting_confirmation", (
+                f"Payment not confirmed yet. The guest said they paid by UPI on {_clock(claimed)}. "
+                "The admin must check the bank and press Confirm in the console, then try again.")
+        return "unpaid", "Not paid. The guest started a booking but has not paid for it."
+    if booking.status == st.FAILED:
+        return "payment_failed", "The payment for this booking failed, so no ticket was issued."
+    if claimed:
+        return "expired", (
+            f"Booking expired. The guest said they paid by UPI on {_clock(claimed)}, but it was never confirmed. "
+            "If the money arrived, the admin can press Confirm in the console.")
+    return "expired", "Booking expired. It was not paid in time, so no ticket was issued."
+
+
+def _resolve(code: str, lock=False, reference=None):
+    """Return (booking, only_ticket_or_None) for a scanned code (or a reference picked from the staff search),
+    or raise BookingError with the specific reason."""
     qs = Booking.objects.select_related("ticket_type", "event")
     if lock:
         qs = qs.select_for_update(of=("self",))
     only = None
-    if "b" in data:
-        booking = qs.filter(reference=data["b"]).first()
+    if reference:
+        booking = qs.filter(reference=str(reference)).first()
     else:
-        only = Ticket.objects.filter(ticket_id=data.get("t")).first()
-        booking = qs.filter(pk=only.booking_id).first() if only else None
-    if booking is None or booking.status != Booking.Status.PAID:
-        raise BookingError("Invalid ticket.", "invalid_ticket")
+        code = str(code or "").strip()
+        try:
+            data = signing.loads(code, salt=settings.TICKET_SIGNING_SALT)
+        except signing.BadSignature:
+            if code.lower().startswith("upi:"):
+                raise BookingError("This is a UPI payment QR, not a ticket. Ask the guest to open My tickets.",
+                                   "payment_qr")
+            raise BookingError("Not a GRK Retreat ticket. This QR was not issued by us, or it was changed.",
+                               "invalid_ticket")
+        if "b" in data:
+            booking = qs.filter(reference=data["b"]).first()
+        else:
+            only = Ticket.objects.filter(ticket_id=data.get("t")).first()
+            booking = qs.filter(pk=only.booking_id).first() if only else None
+    if booking is None:
+        raise BookingError("Booking not found. It was deleted from our records.", "not_found")
+    why = refusal(booking)
+    if why:
+        raise BookingError(why[1], why[0], booking=booking)
     return booking, only
+
+
+def search_guests(q: str) -> dict:
+    """Gate search by serial, booking reference, mobile number or name. Paid bookings come first."""
+    from .serials import parse_label
+
+    q = " ".join(str(q or "").split())
+    if len(q) < 3:
+        raise BookingError("Type at least 3 letters or digits.", "query_too_short")
+    label = q.upper().split("-")[0].strip()
+    looks_serial = label[:1] == "A" and label[1:].isdigit()
+    qs = Booking.objects.select_related("ticket_type").prefetch_related("tickets__checked_in_by")
+    if looks_serial:
+        n = parse_label(label)
+        found = qs.filter(tickets__serial=n) if n else qs.none()
+    else:
+        cond = models_Q(reference__icontains=q) | models_Q(customer_name__icontains=q)
+        digits = "".join(c for c in q if c.isdigit())
+        if len(digits) >= 3 and not any(c.isalpha() for c in q):
+            cond |= models_Q(customer_phone__icontains=digits[-10:])
+        found = qs.filter(cond)
+    found = found.distinct()
+    paid = list(found.filter(status=Booking.Status.PAID)[:SEARCH_LIMIT + 1])
+    rest = list(found.exclude(status=Booking.Status.PAID)[:SEARCH_LIMIT + 1])
+    rows = paid + rest
+    message = ""
+    if not rows:
+        message = ("This serial number is not genuine. No ticket has it." if looks_serial and not n
+                   else "No booking found. Try the mobile number or the name used for booking.")
+    out = []
+    for b in rows[:SEARCH_LIMIT]:
+        why = refusal(b)
+        out.append({**_summary(b), "status": b.status, "quantity": b.quantity,
+                    "reason_code": why[0] if why else None, "reason": why[1] if why else None})
+    return {"results": out, "more": len(rows) > SEARCH_LIMIT, "message": message}
+
+
+SEARCH_LIMIT = 20
 
 
 def serial_range(tickets) -> str:
@@ -164,30 +241,49 @@ def serial_range(tickets) -> str:
 
 
 def _summary(booking: Booking) -> dict:
-    tickets = list(booking.tickets.exclude(status=Ticket.Status.VOID))
+    tickets = [t for t in booking.tickets.all() if t.status != Ticket.Status.VOID]
     admitted = sum(1 for t in tickets if t.status == Ticket.Status.CHECKED_IN)
-    last = max((t.checked_in_at for t in tickets if t.checked_in_at), default=None)
+    last = max((t for t in tickets if t.checked_in_at), key=lambda t: t.checked_in_at, default=None)
     return {
         "serials": serial_range(tickets), "reference": booking.reference, "holder": booking.customer_name, "phone": booking.customer_phone,
         "ticket_type": booking.ticket_type.name, "guests": len(tickets), "admitted": admitted,
-        "remaining": len(tickets) - admitted, "last_checkin_at": last,
+        "remaining": len(tickets) - admitted, "last_checkin_at": last.checked_in_at if last else None,
+        "last_checkin_by": last.checked_in_by.username if last and last.checked_in_by else "",
     }
 
 
-def lookup_booking(code: str, staff_user, ip=None) -> dict:
-    booking, _ = _resolve(code, staff_user, ip)
+def _log_refusal(e: BookingError, staff_user, ip):
+    """Written outside the check-in transaction, because raising rolls that back."""
+    action = {"invalid_ticket": "checkin.invalid", "already_checked_in": "checkin.duplicate"}.get(e.code, "checkin.refused")
+    AuditLog.log(action, actor=staff_user, target=e.booking.reference if e.booking else "", ip=ip, reason=e.code)
+
+
+def lookup_booking(code: str, staff_user, ip=None, reference=None) -> dict:
+    try:
+        booking, _ = _resolve(code, reference=reference)
+    except BookingError as e:
+        _log_refusal(e, staff_user, ip)
+        raise
     return _summary(booking)
 
 
+def check_in(code: str, staff_user, ip=None, admit=None, reference=None):
+    try:
+        return _check_in(code, staff_user, ip=ip, admit=admit, reference=reference)
+    except BookingError as e:
+        if e.code != "invalid_count":
+            _log_refusal(e, staff_user, ip)
+        raise
+
+
 @transaction.atomic
-def check_in(code: str, staff_user, ip=None, admit=None):
-    booking, only = _resolve(code, staff_user, ip, lock=True)
+def _check_in(code: str, staff_user, ip=None, admit=None, reference=None):
+    booking, only = _resolve(code, lock=True, reference=reference)
     pending = list(booking.tickets.select_for_update().filter(status=Ticket.Status.VALID).order_by("id"))
     if only is not None:  # legacy single-ticket code admits exactly that ticket
         pending, admit = [t for t in pending if t.id == only.id], 1
     if not pending:
-        AuditLog.log("checkin.duplicate", actor=staff_user, target=booking.reference, ip=ip)
-        raise BookingError("All guests on this ticket are already checked in.", "already_checked_in")
+        raise BookingError("All guests on this ticket are already checked in.", "already_checked_in", booking=booking)
     n = len(pending) if admit is None else int(admit)
     if n < 1 or n > len(pending):
         raise BookingError(f"Only {len(pending)} guest(s) left to admit.", "invalid_count")
@@ -195,7 +291,8 @@ def check_in(code: str, staff_user, ip=None, admit=None):
     for t in pending[:n]:
         t.status, t.checked_in_at, t.checked_in_by = Ticket.Status.CHECKED_IN, now, staff_user
         t.save()
-    AuditLog.log("checkin.ok", actor=staff_user, target=booking.reference, ip=ip, admitted=n)
+    AuditLog.log("checkin.ok", actor=staff_user, target=booking.reference, ip=ip, admitted=n,
+                 **({"without_qr": True} if reference else {}))
     return {**_summary(booking), "just_admitted": n}
 
 
