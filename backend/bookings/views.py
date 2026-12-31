@@ -457,7 +457,7 @@ class AdminBookingsView(APIView):
 
 
 class AdminBookingActionView(APIView):
-    """Superuser: POST admin-api/bookings/<reference>/<confirm|cancel>/."""
+    """Superuser: POST admin-api/bookings/<reference>/<confirm|cancel|undo-entry>/."""
     permission_classes = [IsSuperUser]
 
     def post(self, request, reference, action):
@@ -467,6 +467,12 @@ class AdminBookingActionView(APIView):
             elif action == "cancel":
                 b = services.admin_cancel(reference, request.user.username,
                                           reason=str(request.data.get("reason", "")), ip=client_ip(request))
+            elif action == "undo-entry":
+                try:
+                    count = int(request.data.get("count"))
+                except (TypeError, ValueError):
+                    return err("Invalid guest count.", "invalid_count")
+                return Response(services.undo_check_in(reference, request.user.username, count, ip=client_ip(request)))
             else:
                 return err("Unknown action.", "bad_action", 404)
         except services.BookingError as e:

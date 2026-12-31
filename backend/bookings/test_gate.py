@@ -132,3 +132,52 @@ class GuestSearchTests(GateBase):
         user = get_user_model().objects.create_user("nobody", password="x")
         for c in (APIClient(), self.api_for(user), self.guest()):
             self.assertIn(c.post("/api/v1/checkin/search/", {"q": "asha"}, format="json").status_code, (401, 403))
+
+
+class UndoEntryTests(GateBase):
+    def setUp(self):
+        super().setUp()
+        self.boss = self.api_for(get_user_model().objects.create_superuser("boss", password="x"))
+        self.b = self.booking(3)
+        self.gate.post("/api/v1/checkin/", {"reference": self.b.reference, "admit": 2}, format="json")
+        self.url = f"/api/v1/admin-api/bookings/{self.b.reference}/undo-entry/"
+
+    def test_admin_can_undo_and_guests_can_enter_again(self):
+        r = self.boss.post(self.url, {"count": 1}, format="json")
+        self.assertEqual((r.status_code, r.json()["admitted"], r.json()["remaining"]), (200, 1, 2))
+        self.assertEqual(AuditLog.objects.get(action="checkin.undone").detail, {"undone": 1})
+        r = self.gate.post("/api/v1/checkin/", {"reference": self.b.reference}, format="json")
+        self.assertEqual(r.json()["admitted"], 3)
+
+    def test_bad_counts_change_nothing(self):
+        for n in (0, -1, 3, None, "x"):
+            self.assertEqual(self.boss.post(self.url, {"count": n}, format="json").status_code, 400)
+        self.assertEqual(self.b.tickets.filter(status="checked_in").count(), 2)
+
+    def test_gate_staff_cannot_undo(self):
+        self.assertEqual(self.gate.post(self.url, {"count": 1}, format="json").status_code, 403)
+
+
+class LastEntryTests(GateBase):
+    def set_last(self, delta):
+        self.event.last_entry_at = timezone.now() + delta if delta else None
+        self.event.save()
+
+    def test_cutoff(self):
+        b = self.booking(2)
+        body = {"reference": b.reference, "admit": 1}
+        self.set_last(timedelta(hours=1))
+        self.assertEqual(self.gate.post("/api/v1/checkin/", body, format="json").status_code, 200)
+        self.set_last(timedelta(minutes=-1))
+        self.assertEqual(self.look(b).json()["error"]["code"], "entry_closed")
+        self.assertEqual(self.gate.post("/api/v1/checkin/", body, format="json").json()["error"]["code"], "entry_closed")
+        self.set_last(None)
+        self.assertEqual(self.gate.post("/api/v1/checkin/", body, format="json").status_code, 200)
+        self.set_last(timedelta(minutes=-1))  # everyone is in: say that, not "gate closed"
+        self.assertEqual(self.look(b).json()["remaining"], 0)
+
+    def test_editable_in_console(self):
+        boss = self.api_for(get_user_model().objects.create_superuser("boss", password="x"))
+        for v in ("2026-12-31T22:30:00+05:30", None):
+            r = boss.patch("/api/v1/admin-api/event/", {"last_entry_at": v}, format="json")
+            self.assertEqual((r.status_code, r.json()["last_entry_at"]), (200, v))

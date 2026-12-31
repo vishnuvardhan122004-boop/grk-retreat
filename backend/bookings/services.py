@@ -162,6 +162,14 @@ def refusal(booking: Booking):
     return "expired", "Booking expired. It was not paid in time, so no ticket was issued."
 
 
+def _check_last_entry(booking: Booking):
+    last = booking.event.last_entry_at
+    if last and timezone.now() > last:
+        raise BookingError(f"Last entry was {_clock(last)}, so the gate is closed. The ticket is valid. "
+                           "Only the admin can allow entry, by changing the last entry time in the console.",
+                           "entry_closed", booking=booking)
+
+
 def _resolve(code: str, lock=False, reference=None):
     """Return (booking, only_ticket_or_None) for a scanned code (or a reference picked from the staff search),
     or raise BookingError with the specific reason."""
@@ -261,10 +269,13 @@ def _log_refusal(e: BookingError, staff_user, ip):
 def lookup_booking(code: str, staff_user, ip=None, reference=None) -> dict:
     try:
         booking, _ = _resolve(code, reference=reference)
+        info = _summary(booking)
+        if info["remaining"]:
+            _check_last_entry(booking)
     except BookingError as e:
         _log_refusal(e, staff_user, ip)
         raise
-    return _summary(booking)
+    return info
 
 
 def check_in(code: str, staff_user, ip=None, admit=None, reference=None):
@@ -284,6 +295,7 @@ def _check_in(code: str, staff_user, ip=None, admit=None, reference=None):
         pending, admit = [t for t in pending if t.id == only.id], 1
     if not pending:
         raise BookingError("All guests on this ticket are already checked in.", "already_checked_in", booking=booking)
+    _check_last_entry(booking)
     n = len(pending) if admit is None else int(admit)
     if n < 1 or n > len(pending):
         raise BookingError(f"Only {len(pending)} guest(s) left to admit.", "invalid_count")
@@ -294,6 +306,24 @@ def _check_in(code: str, staff_user, ip=None, admit=None, reference=None):
     AuditLog.log("checkin.ok", actor=staff_user, target=booking.reference, ip=ip, admitted=n,
                  **({"without_qr": True} if reference else {}))
     return {**_summary(booking), "just_admitted": n}
+
+
+def undo_check_in(reference, actor, count, ip=None) -> dict:
+    """Superuser: take back the latest `count` entries on a booking, so those guests can be admitted again."""
+    with transaction.atomic():
+        booking = Booking.objects.select_for_update().filter(reference=reference).first()
+        if booking is None:
+            raise BookingError("Booking not found.", "not_found")
+        entered = list(booking.tickets.select_for_update().filter(status=Ticket.Status.CHECKED_IN)
+                       .order_by("-checked_in_at", "-id"))
+        if not 1 <= count <= len(entered):
+            raise BookingError(f"{len(entered)} guest(s) have entered on this booking, so {count} cannot be undone.",
+                               "invalid_count")
+        for t in entered[:count]:
+            t.status, t.checked_in_at, t.checked_in_by = Ticket.Status.VALID, None, None
+            t.save(update_fields=["status", "checked_in_at", "checked_in_by"])
+        AuditLog.log("checkin.undone", actor=actor, target=booking.reference, ip=ip, undone=count)
+    return _summary(booking)
 
 
 def normalize_phone(p: str) -> str:

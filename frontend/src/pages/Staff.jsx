@@ -8,7 +8,7 @@ import { staffApi, staffSession } from '../services/api'
 const TITLES = {
   cancelled: 'Booking cancelled', awaiting_confirmation: 'Payment not confirmed', unpaid: 'Not paid', expired: 'Booking expired',
   payment_failed: 'Payment failed', invalid_ticket: 'Not our ticket', payment_qr: 'Payment QR, not a ticket',
-  not_found: 'Booking not found', already_checked_in: 'Already entered',
+  not_found: 'Booking not found', already_checked_in: 'Already entered', entry_closed: 'Last entry time is over',
 }
 const clock = (t) => new Date(t).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
 const looksLikeQr = (t) => t.length > 30 && t.includes(':')
@@ -92,6 +92,18 @@ export default function Staff() {
     } catch (e) { refuse(e) } finally { setWorking(false) }
   }
 
+  // Admin only: take back wrong entries, then show the booking again with the corrected count.
+  async function undo(reference, n) {
+    if (working || !window.confirm(`Undo entry for ${n} guest${n === 1 ? '' : 's'}? They can then be admitted again.`)) return
+    setWorking(true)
+    try {
+      const info = await staffApi.bookingAction(reference, 'undo-entry', { count: n })
+      setDone(null)
+      setCount(info.remaining)
+      setResult({ id: { reference }, info })
+    } catch (e) { setDone(null); refuse(e) } finally { setWorking(false) }
+  }
+
   if (!session) return <StaffLogin title="Gate check-in" onDone={setSession} />
 
   const info = result?.info
@@ -129,6 +141,9 @@ export default function Staff() {
           ) : (
             <p className="mt-4 flex items-center gap-2 text-red-300"><XCircle />Everyone on this ticket has already entered{info.last_checkin_at && ` at ${clock(info.last_checkin_at)}`}{info.last_checkin_by && `, scanned by ${info.last_checkin_by}`}.</p>
           )}
+          {session.is_superuser && info.admitted > 0 && (
+            <button className="btn btn-line mt-3 w-full !min-h-[40px]" disabled={working} onClick={() => undo(info.reference, 1)}>Undo 1 entry</button>
+          )}
           <button className="btn btn-line mt-3 w-full !min-h-[40px]" onClick={next}>Cancel / scan next</button>
         </section>
       )}
@@ -149,6 +164,7 @@ export default function Staff() {
           <p className="flex items-center gap-2 text-xl text-green-200"><CheckCircle2 />{done.just_admitted} admitted</p>
           <p className="mt-1 text-neutral-300">{done.holder} · {done.admitted} of {done.guests} in</p>
           <button className="btn btn-gold mt-3 w-full" onClick={next}>Scan next</button>
+          {session.is_superuser && <button className="btn btn-line mt-3 w-full !min-h-[40px]" disabled={working} onClick={() => undo(done.reference, done.just_admitted)}>Undo this entry</button>}
         </section>
       )}
 
